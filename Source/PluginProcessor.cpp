@@ -1,0 +1,419 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "Parameters.h"
+#include "dsp/SynthVoice.h"
+#include "dsp/AnalogBank.h"
+
+using namespace aptum;
+
+AptumAudioProcessor::AptumAudioProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "AptumState", createParameterLayout())
+{
+    auto get = [this] (const char* id)
+    {
+        auto* p = apvts.getRawParameterValue (id);
+        jassert (p != nullptr);
+        return p;
+    };
+
+    using namespace ParamIDs;
+    const char* waveKeys[] = { "saw", "pulse", "sine", "tri" };   // order of aptum::Wave
+
+    for (int o = 0; o < numOscs; ++o)
+    {
+        auto& r = raw.oscs[(size_t) o];
+        auto osc = [&] (const juce::String& key) { return get (oscID (o, key).toRawUTF8()); };
+
+        for (size_t w = 0; w < (size_t) NumWaves; ++w)
+        {
+            r.waveOn[w]    = osc (juce::String (waveKeys[w]) + "_on");
+            r.waveLevel[w] = osc (juce::String (waveKeys[w]) + "_level");
+            r.wavePhase[w] = osc (juce::String (waveKeys[w]) + "_phase");
+        }
+
+        r.pulseWidth = osc ("pulse_width");
+        r.unison = osc ("unison");
+        r.detune = osc ("detune");
+        r.spread = osc ("spread");
+        r.pan    = osc ("pan");
+        r.octave = osc ("octave");
+        r.semi   = osc ("semi");
+        r.fine   = osc ("fine");
+        r.level  = osc ("level");
+        r.model  = osc ("model");
+        r.drift  = osc ("drift");
+        r.env    = osc ("env");
+    }
+
+    for (size_t i = 0; i < (size_t) numSubs; ++i)
+        raw.subs[i] = { get (sub[i].on), get (sub[i].wave), get (sub[i].level), get (sub[i].phase),
+                        get (sub[i].width), get (sub[i].model), get (sub[i].env), get (sub[i].pan), get (sub[i].octave) };
+
+    for (int e = 0; e < numEnvs; ++e)
+        raw.envs[(size_t) e] = { get (envID (e, "attack").toRawUTF8()), get (envID (e, "decay").toRawUTF8()),
+                                 get (envID (e, "sustain").toRawUTF8()), get (envID (e, "release").toRawUTF8()) };
+
+    for (int f = 0; f < numFilters; ++f)
+    {
+        auto fp = [&] (const char* key) { return get (filterID (f, key).toRawUTF8()); };
+        raw.filters[(size_t) f] = { fp ("on"), fp ("type"), fp ("cutoff"), fp ("res"), fp ("drive"),
+                                    fp ("key"), fp ("volume") };
+    }
+    raw.filterRouting = get (ParamIDs::filterRouting);
+
+    for (int l = 0; l < numLfos; ++l)
+    {
+        auto lp = [&] (const char* key) { return get (lfoID (l, key).toRawUTF8()); };
+        raw.lfos[(size_t) l] = { lp ("shape"), lp ("rate"), lp ("sync"), lp ("division"), lp ("trigger"),
+                                 lp ("mono"), lp ("phase"), lp ("delay"), lp ("fade"), lp ("smooth") };
+    }
+    for (int m = 0; m < numModSlots; ++m)
+    {
+        auto mp = [&] (const char* key) { return get (modID (m, key).toRawUTF8()); };
+        raw.mods[(size_t) m] = { mp ("src"), mp ("dst"), mp ("amt"), mp ("bipolar") };
+    }
+
+    // Destination ranges: real destinations use their knob's range, virtual ones a linear range
+    const auto& dests = modDestinations();
+    modContext = std::make_unique<ModContext> (dests.size());
+    destParams.assign (dests.size(), nullptr);
+    for (size_t d = 0; d < dests.size(); ++d)
+    {
+        if (dests[d].isVirtual())
+        {
+            modContext->ranges[d] = juce::NormalisableRange<float> (dests[d].virtualMin, dests[d].virtualMax);
+        }
+        else
+        {
+            destParams[d] = apvts.getParameter (dests[d].paramID);
+            jassert (destParams[d] != nullptr);
+            modContext->ranges[d] = destParams[d]->getNormalisableRange();
+        }
+    }
+    raw.masterGain = get (ParamIDs::masterGain);   // qualified: member `masterGain` would shadow it
+
+    // Build tables up front (never on the audio thread). Rebuilt for the real rate in prepareToPlay.
+    bank = AnalogBank::forSampleRate (48000.0);
+
+    for (int i = 0; i < numVoices; ++i)
+        synth.addVoice (new SynthVoice (settings, i));
+
+    synth.addSound (new SynthSound());
+    synth.setNoteStealingEnabled (true);
+}
+
+bool AptumAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto& out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+}
+
+void AptumAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    synth.setCurrentPlaybackSampleRate (sampleRate);
+    updateSettings();
+
+    auto newBank = AnalogBank::forSampleRate (sampleRate);
+    {
+        const juce::SpinLock::ScopedLockType lock (bankLock);
+        bank = newBank;
+    }
+
+    for (int i = 0; i < synth.getNumVoices(); ++i)
+        if (auto* v = dynamic_cast<SynthVoice*> (synth.getVoice (i)))
+            v->prepare (sampleRate, samplesPerBlock, newBank.get(), modContext.get());
+
+    currentSampleRate = sampleRate;
+    for (size_t l = 0; l < (size_t) numLfos; ++l)
+    {
+        monoLfos[l].prepare (sampleRate, 0x51ed27u + (uint32_t) l * 7919u);
+        monoLfoBuf[l].assign ((size_t) juce::jmax (1, samplesPerBlock), 0.0f);
+        settings.block.monoLfo[l] = monoLfoBuf[l].data();
+    }
+    freeClock.fill (0.0);
+    held.fill (false);
+    numHeld = 0;
+    noteOnSamples.reserve (256);
+    noteOnFromSilence.reserve (256);
+
+    masterGain.reset (sampleRate, 0.03);
+    masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (raw.masterGain->load()));
+    keyboardState.reset();
+}
+
+void AptumAudioProcessor::updateSettings()
+{
+    auto envIndex = [] (const std::atomic<float>* p) { return juce::jlimit (0, numEnvs - 1, juce::roundToInt (p->load())); };
+
+    for (size_t n = 0; n < (size_t) numOscs; ++n)
+    {
+        const auto& r = raw.oscs[n];
+        auto& o = settings.osc[n];
+
+        for (size_t w = 0; w < (size_t) NumWaves; ++w)
+        {
+            o.waveOn[w]    = r.waveOn[w]->load() > 0.5f;
+            o.waveLevel[w] = r.waveLevel[w]->load();
+            o.wavePhase[w] = r.wavePhase[w]->load();
+        }
+
+        o.pulseWidth  = r.pulseWidth->load();
+        o.unison      = juce::roundToInt (r.unison->load());
+        o.detuneCents = r.detune->load();
+        o.spread      = r.spread->load();
+        o.pan         = r.pan->load();
+        o.pitchSemis  = 12.0f * std::round (r.octave->load()) + std::round (r.semi->load()) + r.fine->load() / 100.0f;
+        o.level       = r.level->load();
+        o.model       = juce::jlimit (0, NumModels - 1, juce::roundToInt (r.model->load()));
+        o.drift       = r.drift->load();
+        o.ampEnv      = envIndex (r.env);
+    }
+
+    for (size_t i = 0; i < (size_t) numSubs; ++i)
+    {
+        const auto& r = raw.subs[i];
+        auto& s = settings.subs[i];
+        s.on    = r.on->load() > 0.5f;
+        s.wave  = juce::jlimit (0, NumSubWaves - 1, juce::roundToInt (r.wave->load()));
+        s.level = r.level->load();
+        s.phase = r.phase->load();
+        s.width = r.width->load();
+        s.model = juce::jlimit (0, NumModels - 1, juce::roundToInt (r.model->load()));
+        s.ampEnv = envIndex (r.env);
+        s.pan    = r.pan->load();
+        s.octave = juce::jlimit (0, 3, -juce::roundToInt (r.octave->load()));
+    }
+
+    for (size_t i = 0; i < (size_t) numEnvs; ++i)
+    {
+        const auto& r = raw.envs[i];
+        auto& e = settings.envs[i];
+        e.attack  = r.attack->load()  * 0.001f;
+        e.decay   = r.decay->load()   * 0.001f;
+        e.sustain = r.sustain->load();
+        e.release = r.release->load() * 0.001f;
+    }
+
+    for (size_t f = 0; f < (size_t) numFilters; ++f)
+    {
+        const auto& r = raw.filters[f];
+        auto& s = settings.filters[f];
+        s.on       = r.on->load() > 0.5f;
+        s.type     = juce::jlimit (0, NumFilterTypes - 1, juce::roundToInt (r.type->load()));
+        s.cutoff   = r.cutoff->load();
+        s.res      = r.res->load();
+        s.drive    = r.drive->load();
+        s.keyTrack = r.key->load();
+        s.volume   = r.volume->load();
+    }
+    settings.filterRouting = juce::jlimit (0, NumRoutings - 1, juce::roundToInt (raw.filterRouting->load()));
+
+    for (size_t l = 0; l < (size_t) numLfos; ++l)
+    {
+        const auto& r = raw.lfos[l];
+        auto& s = settings.lfos[l];
+        s.shape    = juce::jlimit (0, NumLfoShapes - 1, juce::roundToInt (r.shape->load()));
+        s.rateHz   = r.rate->load();
+        s.sync     = r.sync->load() > 0.5f;
+        s.division = juce::jlimit (0, (int) lfoDivisions.size() - 1, juce::roundToInt (r.division->load()));
+        s.trigger  = juce::jlimit (0, NumLfoTriggers - 1, juce::roundToInt (r.trigger->load()));
+        s.mono     = r.mono->load() > 0.5f;
+        s.phase    = r.phase->load();
+        s.delay    = r.delay->load() * 0.001f;
+        s.fade     = r.fade->load() * 0.001f;
+        s.smooth   = r.smooth->load();
+        settings.block.rateHz[l] = lfoRateHz (s, hostBpm);
+    }
+
+    const int numDests = (int) destParams.size();
+    for (size_t m = 0; m < (size_t) numModSlots; ++m)
+    {
+        const auto& r = raw.mods[m];
+        auto& s = settings.mods[m];
+        s.source  = juce::jlimit (0, NumModSources - 1, juce::roundToInt (r.src->load()));
+        s.dest    = juce::jlimit (0, numDests, juce::roundToInt (r.dst->load())) - 1;
+        s.amount  = r.amt->load();
+        s.bipolar = r.bipolar->load() > 0.5f;
+    }
+
+    // Knob positions of every destination (normalised + plain) for the voices
+    for (size_t d = 0; d < destParams.size(); ++d)
+    {
+        if (destParams[d] != nullptr)
+        {
+            modContext->baseNorm[d]  = destParams[d]->getValue();
+            modContext->basePlain[d] = destParams[d]->convertFrom0to1 (modContext->baseNorm[d]);
+        }
+        else
+        {
+            // Virtual ranges are centred on their neutral value (pitch 0 st, voice level x1)
+            modContext->baseNorm[d]  = 0.5f;
+            modContext->basePlain[d] = modContext->ranges[d].convertFrom0to1 (0.5f);
+        }
+    }
+    settings.block.bpm = hostBpm;
+    settings.block.modWheel = modWheel;
+    settings.block.pressure = pressure;
+}
+
+void AptumAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    const int numSamples = buffer.getNumSamples();
+    buffer.clear();
+    keyboardState.processNextMidiBuffer (midi, 0, numSamples, true);
+
+    // Host tempo / position (LFO sync). Without a host clock LFOs free-run at 120 BPM.
+    hostPlaying = false;
+    if (auto* playHead = getPlayHead())
+        if (auto pos = playHead->getPosition())
+        {
+            hostBpm = pos->getBpm().orFallback (hostBpm);
+            hostPlaying = pos->getIsPlaying() && pos->getPpqPosition().hasValue();
+            hostPpq = pos->getPpqPosition().orFallback (0.0);
+        }
+
+    scanMidi (midi, numSamples);
+    updateSettings();
+    renderMonoLfos (numSamples);
+    synth.renderNextBlock (buffer, midi, 0, numSamples);
+
+    // Nothing sounding: clear the knobs' live modulation display
+    bool anyVoice = false;
+    for (int i = 0; i < synth.getNumVoices() && ! anyVoice; ++i)
+        anyVoice = synth.getVoice (i)->isVoiceActive();
+    if (! anyVoice)
+    {
+        for (size_t d = 0; d < destParams.size(); ++d)
+            modContext->liveOffset[d].store (0.0f, std::memory_order_relaxed);
+        for (size_t l = 0; l < (size_t) numLfos; ++l)
+            if (! settings.lfos[l].mono)
+                modContext->uiLfoPhase[l].store (-1.0f, std::memory_order_relaxed);
+    }
+
+    masterGain.setTargetValue (juce::Decibels::decibelsToGain (raw.masterGain->load()));
+    masterGain.applyGain (buffer, numSamples);
+}
+
+void AptumAudioProcessor::scanMidi (const juce::MidiBuffer& midi, int)
+{
+    noteOnSamples.clear();
+    noteOnFromSilence.clear();
+
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (m.isNoteOn())
+        {
+            if (noteOnSamples.size() < noteOnSamples.capacity())
+            {
+                noteOnSamples.push_back (meta.samplePosition);
+                noteOnFromSilence.push_back (numHeld == 0);
+            }
+            if (! held[(size_t) m.getNoteNumber()]) { held[(size_t) m.getNoteNumber()] = true; ++numHeld; }
+        }
+        else if (m.isNoteOff())
+        {
+            if (held[(size_t) m.getNoteNumber()]) { held[(size_t) m.getNoteNumber()] = false; --numHeld; }
+        }
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+        {
+            held.fill (false);
+            numHeld = 0;
+        }
+        else if (m.isController() && m.getControllerNumber() == 1)
+        {
+            modWheel = (float) m.getControllerValue() / 127.0f;
+        }
+        else if (m.isChannelPressure())
+        {
+            pressure = (float) m.getChannelPressureValue() / 127.0f;
+        }
+    }
+}
+
+void AptumAudioProcessor::renderMonoLfos (int numSamples)
+{
+    const double beatsPerSample = hostBpm / 60.0 / currentSampleRate;
+
+    for (size_t l = 0; l < (size_t) numLfos; ++l)
+    {
+        const auto& s = settings.lfos[l];
+        const double rate = settings.block.rateHz[l];
+        const double beats = lfoBeatsPerCycle (s.division);
+        const bool hostLocked = s.sync && s.trigger == LfoFree && hostPlaying;
+
+        // Global free-running clock: poly voices in Free mode pick their phase up from it
+        if (hostLocked)
+            freeClock[l] = hostPpq / beats - std::floor (hostPpq / beats);
+        settings.block.freePhase[l] = freeClock[l];
+        freeClock[l] += rate * numSamples / currentSampleRate;
+        freeClock[l] -= std::floor (freeClock[l]);
+
+        if (! s.mono)
+            continue;
+
+        auto& buf = monoLfoBuf[l];
+        if ((int) buf.size() < numSamples)   // host exceeded the announced block size
+        {
+            buf.resize ((size_t) numSamples);
+            settings.block.monoLfo[l] = buf.data();
+        }
+
+        auto& lfo = monoLfos[l];
+        size_t nextEvent = 0;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            while (nextEvent < noteOnSamples.size() && noteOnSamples[nextEvent] <= i)
+            {
+                if (s.trigger == LfoFree)
+                {
+                    if (noteOnFromSilence[nextEvent])
+                        lfo.restartDelay();
+                }
+                else
+                {
+                    lfo.trigger (0.0);
+                }
+                ++nextEvent;
+            }
+
+            if (hostLocked)
+            {
+                const double ppq = (hostPpq + i * beatsPerSample) / beats;
+                lfo.setPhase (ppq - std::floor (ppq));
+            }
+            buf[(size_t) i] = lfo.process (s, rate, 1);
+        }
+
+        double p = lfo.getPhase() + s.phase;
+        p -= std::floor (p);
+        modContext->uiLfoPhase[l].store ((float) p, std::memory_order_relaxed);
+        modContext->uiLfoValue[l].store (lfo.getLastValue(), std::memory_order_relaxed);
+    }
+}
+
+juce::AudioProcessorEditor* AptumAudioProcessor::createEditor()
+{
+    return new AptumAudioProcessorEditor (*this);
+}
+
+void AptumAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    if (auto xml = apvts.copyState().createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void AptumAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+        if (xml->hasTagName (apvts.state.getType()))
+            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new AptumAudioProcessor();
+}

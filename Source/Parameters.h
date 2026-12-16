@@ -1,0 +1,89 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "dsp/SynthSettings.h"
+
+namespace aptum
+{
+
+namespace ParamIDs
+{
+    // Osc 1 waveforms (each can be enabled independently and mixed)
+    inline constexpr const char* sawOn       = "osc1_saw_on";
+    inline constexpr const char* sawLevel    = "osc1_saw_level";
+    inline constexpr const char* pulseOn     = "osc1_pulse_on";
+    inline constexpr const char* pulseLevel  = "osc1_pulse_level";
+    inline constexpr const char* pulseWidth  = "osc1_pulse_width";
+    inline constexpr const char* sineOn      = "osc1_sine_on";
+    inline constexpr const char* sineLevel   = "osc1_sine_level";
+    inline constexpr const char* triOn       = "osc1_tri_on";
+    inline constexpr const char* triLevel    = "osc1_tri_level";
+
+    // Per-waveform phase offset (0..1 cycle) relative to the shared phase accumulator
+    inline constexpr const char* sawPhase    = "osc1_saw_phase";
+    inline constexpr const char* pulsePhase  = "osc1_pulse_phase";
+    inline constexpr const char* sinePhase   = "osc1_sine_phase";
+    inline constexpr const char* triPhase    = "osc1_tri_phase";
+
+    // Osc 1 global
+    inline constexpr const char* unison      = "osc1_unison";
+    inline constexpr const char* detune      = "osc1_detune";
+    inline constexpr const char* spread      = "osc1_spread";
+    inline constexpr const char* octave      = "osc1_octave";
+    inline constexpr const char* semi        = "osc1_semi";
+    inline constexpr const char* fine        = "osc1_fine";
+    inline constexpr const char* oscLevel    = "osc1_level";
+    inline constexpr const char* oscModel    = "osc1_model";   // analog character model
+    inline constexpr const char* oscDrift    = "osc1_drift";
+
+    // Sub oscillators (index 0 = -1 oct, 1 = -2 oct)
+    struct SubIDs { const char* on; const char* wave; const char* level; const char* phase; const char* width; const char* model; const char* env; const char* pan; const char* octave; };
+    inline constexpr SubIDs sub[2] {
+        { "sub1_on", "sub1_wave", "sub1_level", "sub1_phase", "sub1_width", "sub1_model", "sub1_env", "sub1_pan", "sub1_octave" },
+        { "sub2_on", "sub2_wave", "sub2_level", "sub2_phase", "sub2_width", "sub2_model", "sub2_env", "sub2_pan", "sub2_octave" },
+    };
+
+    /** Oscillator parameter ID (osc 0..2), e.g. oscID (1, "saw_on") -> "osc2_saw_on".
+        Keys: <wave>_on / _level / _phase (wave = saw, pulse, sine, tri), pulse_width, unison, detune,
+        spread, pan, octave, semi, fine, level, model, drift, env (which envelope is this osc's amp env). */
+    inline juce::String oscID (int osc, const juce::String& key) { return "osc" + juce::String (osc + 1) + "_" + key; }
+
+    /** Envelope parameter ID (env 0..3); key = attack / decay / sustain / release.
+        Env 1 keeps the original "amp_*" IDs so saved state still loads. */
+    inline juce::String envID (int env, const juce::String& key)
+    {
+        return env == 0 ? "amp_" + key : "env" + juce::String (env + 1) + "_" + key;
+    }
+
+    // Amp envelope (= envelope 1)
+    inline constexpr const char* ampAttack   = "amp_attack";
+    inline constexpr const char* ampDecay    = "amp_decay";
+    inline constexpr const char* ampSustain  = "amp_sustain";
+    inline constexpr const char* ampRelease  = "amp_release";
+
+    /** Filter parameter ID (filter 0..2), e.g. filterID (0, "cutoff") -> "filter1_cutoff".
+        Keys: on, type, cutoff, res, drive, key, volume. */
+    inline juce::String filterID (int filter, const juce::String& key) { return "filter" + juce::String (filter + 1) + "_" + key; }
+
+    /** LFO parameter ID (lfo 0..3). Keys: shape, rate, sync, division, trigger, mono, phase, delay, fade, smooth. */
+    inline juce::String lfoID (int lfo, const juce::String& key) { return "lfo" + juce::String (lfo + 1) + "_" + key; }
+
+    /** Mod matrix slot parameter ID (slot 0..15). Keys: src, dst (0 = none, d + 1 = destination d), amt, bipolar. */
+    inline juce::String modID (int slot, const juce::String& key) { return "mod" + juce::String (slot + 1) + "_" + key; }
+
+    /** Filters 2 and 3: series (F1 -> F2 -> F3) or parallel (F1 -> F2 + F3). */
+    inline constexpr const char* filterRouting = "filter_routing";
+
+    // Master
+    inline constexpr const char* masterGain  = "master_gain";
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+/** Display names of aptum::FilterType, in enum order. */
+inline juce::StringArray filterTypeNames()
+{
+    return { "Juno LP", "Juno HP", "LP 12", "LP 18", "LP 24", "BP 12", "BP 18", "BP 24", "HP 12", "HP 18", "HP 24" };
+}
+
+} // namespace aptum

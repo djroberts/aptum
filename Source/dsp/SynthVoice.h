@@ -1,0 +1,110 @@
+#pragma once
+
+#include <juce_audio_basics/juce_audio_basics.h>
+#include "Osc1.h"
+#include "AnalogBank.h"
+#include "SynthSettings.h"
+#include "Filter.h"
+#include "Lfo.h"
+#include "ModMatrix.h"
+
+namespace aptum
+{
+
+class SynthSound final : public juce::SynthesiserSound
+{
+public:
+    bool appliesToNote (int) override    { return true; }
+    bool appliesToChannel (int) override { return true; }
+};
+
+/** One poly voice: 3 oscillators (+ subs) -> F1 -> F2/F3 -> voice level.
+    The mod matrix is evaluated every modBlock samples on a private copy of the settings,
+    so every destination is per voice (each note has its own envelopes, LFOs, velocity...). */
+class SynthVoice final : public juce::SynthesiserVoice
+{
+public:
+    static constexpr int modBlock = 32;   // modulation rate: fs / 32 (1.5 kHz at 48k)
+
+    SynthVoice (const SynthSettings& sharedSettings, int voiceIndex);
+
+    void prepare (double sampleRate, int maxBlockSize, const AnalogBank* bank, ModContext* context);
+
+    bool canPlaySound (juce::SynthesiserSound* s) override { return dynamic_cast<SynthSound*> (s) != nullptr; }
+
+    void startNote (int midiNote, float velocity, juce::SynthesiserSound*, int pitchWheelPosition) override;
+    void stopNote (float velocity, bool allowTailOff) override;
+    void pitchWheelMoved (int newValue) override;
+    void controllerMoved (int, int) override {}
+    void aftertouchChanged (int newValue) override { polyPressure = (float) newValue / 127.0f; }
+
+    void renderNextBlock (juce::AudioBuffer<float>& output, int startSample, int numSamples) override;
+
+private:
+    void updateEnvelopes();
+    int  usedEnvMask() const noexcept;               // bit per envelope that an audible source uses
+    float advanceDrift (int numSamples) noexcept;   // returns drift in semitones at drift = 1
+    static float bendToSemis (int wheel) noexcept { return 2.0f * (float) (wheel - 8192) / 8192.0f; }
+
+    /** Evaluates sources and routes for the next n samples. Returns the settings to render with
+        (the shared ones when nothing is routed). envIndex: index into envBuf (-1 = envelopes at 0). */
+    const SynthSettings& computeModulation (int envIndex, int blockIndex, int n) noexcept;
+    float sourceValue (int source, int envIndex) const noexcept;
+    void renderFilters (const SynthSettings&, float* l, float* r, int numSamples) noexcept;
+    void publishDisplay() noexcept;
+
+    const SynthSettings& settings;
+    ModContext* ctx = nullptr;
+
+    std::array<Osc1, numOscs> oscs;
+    std::array<juce::ADSR, numEnvs> envs;
+    std::array<std::vector<float>, numEnvs> envBuf;   // per-chunk envelope values
+    std::array<SubSettings, numSubs> noSubs {};       // Osc 2/3 have no subs
+    juce::AudioBuffer<float> scratch;
+
+    // Filters see the full voice (all oscs, subs, unison): F1 -> F2/F3 in series or parallel
+    std::array<FilterSlot, numFilters> filters;
+    std::array<bool, numFilters> filterWasOn {};
+    juce::AudioBuffer<float> parallelScratch;
+
+    // Modulation
+    std::array<Lfo, numLfos> lfos;
+    std::array<float, numLfos> lfoValue {};
+    bool lfoPhasePending = false;          // free-running poly LFOs lock to the global clock on first render
+    SynthSettings modded;
+    VoiceModExtras extras, prevExtras;
+    bool firstModBlock = true;
+    std::vector<float> offsets;            // per destination, normalised
+    std::vector<uint8_t> touchedFlag;
+    std::vector<int> touched;
+    uint32_t serial = 0;
+
+    int   note        = 60;
+    float velocity    = 0.0f;
+    float velocityGain = 1.0f;
+    float bendSemis    = 0.0f;
+    float polyPressure = 0.0f;
+    float randomValue  = 0.0f;
+    float currentGain  = 0.0f;              // velocity * modulated voice level, ramped
+
+    // Filter tail: the amp envelopes act before the filters, so when they finish the filters can
+    // still hold (ringing) energy. The voice keeps running until its output has been quiet for a
+    // while, or a max tail time ends in a short fade (covers self-oscillating resonance).
+    bool tailing = false;
+    int  tailSamplesLeft = 0;
+    int  quietSamples = 0;
+    static constexpr float  tailSilence      = 1.0e-4f;   // -80 dB
+    static constexpr double tailQuietSeconds = 0.02;      // longer than a period of the lowest ringing
+    static constexpr double tailMaxSeconds   = 2.0;
+    static constexpr double tailFadeSeconds  = 0.01;
+
+    // Analog drift: fixed per-voice tolerance + slow random wander
+    juce::Random driftRandom;
+    float driftTolerance = 0.0f;   // -1..1, fixed per voice slot
+    float wander = 0.0f, wanderTarget = 0.0f;
+    double wanderTimer = 0.0;
+    double sampleRate = 44100.0;
+    int voiceIndex = 0;
+};
+
+} // namespace aptum
