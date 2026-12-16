@@ -21,13 +21,17 @@ class FilterSlot
 public:
     static constexpr int controlInterval = 16;
 
+    /** Cutoff knob glide. Longer than paramSmoothingSeconds: host / UI updates arrive once per
+        block, and a short glide turns a knob sweep into audible steps. Modulation bypasses it. */
+    static constexpr double cutoffSmoothingSeconds = 0.03;
+
     void prepare (double sampleRate);
     void reset() noexcept;
 
     /** In place on l/r (r may be nullptr). Applies drive and volume. Cutoff modulation (octaves,
         unsmoothed so envelopes stay snappy) is interpolated from modOctStart to modOctEnd. */
     void process (const FilterSettings&, float* l, float* r, int numSamples,
-                  float modOctStart, float modOctEnd, int midiNote) noexcept;
+                  float modOctStart, float modOctEnd, float midiNote) noexcept;
 
     /** Linear small-signal impulse response (mono, no modulation, key at C4) for drawing the curve. */
     static void impulseResponse (const FilterSettings&, double sampleRate, float* out, int numSamples);
@@ -54,7 +58,7 @@ private:
     Svf svfA, svfB;
 
     std::array<Chan, 2> chans {};
-    double smoothedLog2Hz = 0.0, smoothedRes = 0.0, smoothCoeff = 0.1;
+    double smoothedLog2Hz = 0.0, smoothedRes = 0.0, smoothCoeff = 0.1, cutoffCoeff = 0.02;
     float  currentVolume = 1.0f, smoothedDrive = 0.0f, volumeCoeff = 0.01f;
     float  driveGain = 1.0f, makeup = 1.0f;   // from smoothedDrive, refreshed per control tick
     bool   primed = false;            // first block jumps straight to the target (no glide on note start)

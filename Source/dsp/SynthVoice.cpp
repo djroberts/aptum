@@ -20,12 +20,14 @@ void SynthVoice::prepare (double newSampleRate, int maxBlockSize, const AnalogBa
         o.prepare (sampleRate, bank);
     for (auto& e : envs)
         e.setSampleRate (sampleRate);
+    noise.prepare (sampleRate, 0x2545f491u * (uint32_t) (voiceIndex + 1));
     for (auto& b : envBuf)
         b.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
     scratch.setSize (2, juce::jmax (1, maxBlockSize));
     for (auto& f : filters)
         f.prepare (sampleRate);
     parallelScratch.setSize (2, juce::jmax (1, maxBlockSize));
+    sourceBus.setSize (2 * (numFilters + 1), juce::jmax (1, maxBlockSize));
 
     for (size_t l = 0; l < (size_t) numLfos; ++l)
         lfos[l].prepare (sampleRate, 0x9e3779b9u * (uint32_t) (voiceIndex * numLfos + (int) l + 1));
@@ -58,10 +60,9 @@ float SynthVoice::advanceDrift (int numSamples) noexcept
 void SynthVoice::updateEnvelopes()
 {
     for (size_t i = 0; i < (size_t) numEnvs; ++i)
-    {
-        const auto& e = settings.envs[i];
-        envs[i].setParameters ({ e.attack, e.decay, e.sustain, e.release });
-    }
+        envs[i].setParameters (settings.envs[i]);
+
+    lfoParams = settings.lfos;
 }
 
 int SynthVoice::usedEnvMask() const noexcept
@@ -76,6 +77,9 @@ int SynthVoice::usedEnvMask() const noexcept
     for (const auto& s : settings.subs)
         if (s.on && s.level > 0.0f)
             mask |= 1 << juce::jlimit (0, numEnvs - 1, s.ampEnv);
+
+    if (settings.noise.on && settings.noise.level > 0.0f)
+        mask |= 1 << juce::jlimit (0, numEnvs - 1, settings.noise.ampEnv);
 
     return mask != 0 ? mask : 1;   // nothing audible: env 1 decides when the voice ends
 }
@@ -101,18 +105,20 @@ float SynthVoice::sourceValue (int source, int envIndex) const noexcept
 
 const SynthSettings& SynthVoice::computeModulation (int envIndex, int blockIndex, int n) noexcept
 {
-    // LFOs always run so their phase stays continuous whether or not they are routed
+    // LFOs always run so their phase stays continuous whether or not they are routed.
+    // They use the settings of the previous pass, so an LFO can modulate another without a loop.
     for (size_t l = 0; l < (size_t) numLfos; ++l)
     {
-        const auto& ls = settings.lfos[l];
+        const auto& ls = lfoParams[l];
         if (ls.mono)
         {
+            // Mono LFOs run in the processor (shared by all voices, volume included there)
             const float* mono = settings.block.monoLfo[l];
             lfoValue[l] = mono != nullptr ? mono[juce::jmax (0, blockIndex)] : 0.0f;
         }
         else
         {
-            lfoValue[l] = lfos[l].process (ls, settings.block.rateHz[l], n);
+            lfoValue[l] = lfos[l].process (ls, lfoRateHz (ls, settings.block.bpm), n) * ls.volume;
         }
     }
 
@@ -124,12 +130,16 @@ const SynthSettings& SynthVoice::computeModulation (int envIndex, int blockIndex
     touched.clear();
     extras = {};
 
-    if (ctx == nullptr)
-        return settings;
+    const SynthSettings* out = &settings;
+    const auto& dests = modDestinations();
 
     for (const auto& r : settings.mods)
     {
+        if (ctx == nullptr)
+            break;
         if (r.source == SrcNone || r.dest < 0 || r.dest >= (int) offsets.size() || r.amount == 0.0f)
+            continue;
+        if (isSelfModulation (r.source, dests[(size_t) r.dest]))
             continue;
 
         const float v = sourceValue (r.source, envIndex);
@@ -144,30 +154,78 @@ const SynthSettings& SynthVoice::computeModulation (int envIndex, int blockIndex
         offsets[(size_t) r.dest] += r.amount * shaped;
     }
 
-    if (touched.empty())
-        return settings;
-
-    modded = settings;
-    const auto& dests = modDestinations();
-    for (int d : touched)
+    if (! touched.empty())
     {
-        const auto i = (size_t) d;
-        const float norm = juce::jlimit (0.0f, 1.0f, ctx->baseNorm[i] + offsets[i]);
-        applyModDest (dests[i], ctx->ranges[i].convertFrom0to1 (norm), ctx->basePlain[i], modded, extras);
+        modded = settings;
+        for (int d : touched)
+        {
+            const auto i = (size_t) d;
+            const float norm = juce::jlimit (0.0f, 1.0f, ctx->baseNorm[i] + offsets[i]);
+            applyModDest (dests[i], ctx->ranges[i].convertFrom0to1 (norm), ctx->basePlain[i], modded, extras);
+        }
+        out = &modded;
     }
-    return modded;
+
+    lfoParams = out->lfos;   // next pass's LFO settings (modulated ones included)
+    return *out;
 }
 
 //==============================================================================
+void SynthVoice::advanceGlide (int numSamples) noexcept
+{
+    if (glideSamples <= 0)
+        return;
+
+    const int n = juce::jmin (numSamples, glideSamples);
+    pitchNote += glideStep * n;
+    glideSamples -= n;
+    if (glideSamples <= 0)
+        pitchNote = note;
+}
+
 void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int pitchWheelPosition)
 {
-    note         = midiNote;
+    const auto req = next;
+    next = {};
+
+    note = midiNote;
+    const float glideSeconds = settings.voicing.glideSeconds;
+    pitchNote = (double) midiNote;
+    glideSamples = 0;
+    if (req.glideFrom >= 0.0f && glideSeconds > 0.0f && std::abs (req.glideFrom - midiNote) > 1.0e-3f)
+    {
+        pitchNote    = req.glideFrom;
+        glideSamples = juce::jmax (1, (int) (glideSeconds * sampleRate));
+        glideStep    = ((double) midiNote - pitchNote) / glideSamples;
+    }
+
+    bendSemis = bendToSemis (pitchWheelPosition);
+    serial    = ctx != nullptr ? ++ctx->noteSerial : 0;
+    tailing = false;
+    quietSamples = 0;
+
+    if (req.continuing)
+    {
+        // Mono / legato: the voice keeps sounding, only pitch (and optionally the envelopes) change
+        if (req.retrigger)
+        {
+            velocity     = vel;
+            velocityGain = 0.25f + 0.75f * vel;
+            randomValue  = driftRandom.nextFloat() * 2.0f - 1.0f;
+            for (auto& l : lfos)
+                l.trigger (0.0);
+            lfoPhasePending = true;
+            updateEnvelopes();
+            for (auto& e : envs)
+                e.noteOn();   // attacks from the current level: no click
+        }
+        return;
+    }
+
     velocity     = vel;
     velocityGain = 0.25f + 0.75f * vel;   // gentle velocity curve
-    bendSemis    = bendToSemis (pitchWheelPosition);
     polyPressure = 0.0f;
     randomValue  = driftRandom.nextFloat() * 2.0f - 1.0f;
-    serial       = ctx != nullptr ? ++ctx->noteSerial : 0;
 
     // LFOs restart; free-running ones are moved onto the global clock on the first render
     for (auto& l : lfos)
@@ -186,18 +244,28 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
     oscs[0].noteOn (start.osc[0], start.subs);
     for (size_t i = 1; i < (size_t) numOscs; ++i)
         oscs[i].noteOn (start.osc[i], noSubs);
+    noise.reset();
 
     // Fresh voice: filters start empty and jump straight to the current knob values
     for (auto& f : filters)
         f.reset();
     filterWasOn.fill (false);
     firstModBlock = true;
-    tailing = false;
-    quietSamples = 0;
+
+    if (req.join != nullptr && req.join != this)
+    {
+        // Legato: same envelope / LFO position as the voice that is already held
+        envs = req.join->envs;
+        lfos = req.join->lfos;
+        lfoPhasePending = false;
+    }
 }
 
 void SynthVoice::stopNote (float, bool allowTailOff)
 {
+    if (! allowTailOff && next.continuing)
+        return;   // the synth is re-using this voice for the next note (mono / legato)
+
     if (allowTailOff)
     {
         for (auto& e : envs)
@@ -218,8 +286,12 @@ void SynthVoice::pitchWheelMoved (int newValue)
 }
 
 //==============================================================================
-void SynthVoice::renderFilters (const SynthSettings& cur, float* l, float* r, int n) noexcept
+void SynthVoice::renderFilters (const SynthSettings& cur, float* outL, float* outR, int off, int n) noexcept
 {
+    // Source buses: 0..2 feed filters 1..3, 3 goes straight to the output
+    auto bus = [&] (int k, int ch) { return sourceBus.getWritePointer (2 * k + ch) + off; };
+    auto add = [n] (float* dst, const float* src) { juce::FloatVectorOperations::add (dst, src, n); };
+
     auto run = [&] (int i, float* left, float* right)
     {
         const auto fi = (size_t) i;
@@ -234,44 +306,106 @@ void SynthVoice::renderFilters (const SynthSettings& cur, float* l, float* r, in
             filters[fi].reset();   // switched on mid-note: start clean
             filterWasOn[fi] = true;
         }
-        filters[fi].process (p, left, right, n, prevExtras.cutoffOct[fi], extras.cutoffOct[fi], note);
+        filters[fi].process (p, left, right, n, prevExtras.cutoffOct[fi], extras.cutoffOct[fi], (float) pitchNote);
         return true;
     };
 
+    float* l = bus (0, 0);
+    float* r = bus (0, 1);
     run (0, l, r);
 
     if (cur.filterRouting == RoutingSerial)
     {
+        add (l, bus (1, 0)); add (r, bus (1, 1));
         run (1, l, r);
+        add (l, bus (2, 0)); add (r, bus (2, 1));
         run (2, l, r);
-        return;
+        std::copy (l, l + n, outL);
+        std::copy (r, r + n, outR);
     }
-
-    // Parallel: F2 and F3 both get F1's output and are summed. A filter that is off adds
-    // nothing; with both off the signal passes straight through.
-    auto* pl = parallelScratch.getWritePointer (0);
-    auto* pr = parallelScratch.getWritePointer (1);
-    std::copy (l, l + n, pl);
-    std::copy (r, r + n, pr);
-
-    const bool on2 = run (1, l, r);
-    const bool on3 = run (2, pl, pr);
-
-    if (on2 && on3)
+    else
     {
-        juce::FloatVectorOperations::add (l, pl, n);
-        juce::FloatVectorOperations::add (r, pr, n);
+        // Parallel: F2 and F3 both get F1's output (plus whatever is routed to them) and are summed.
+        // A filter that is off passes its own routed sources through; with both off F1 passes straight through.
+        auto* pl = parallelScratch.getWritePointer (0);
+        auto* pr = parallelScratch.getWritePointer (1);
+        std::copy (l, l + n, pl);
+        std::copy (r, r + n, pr);
+        add (l, bus (1, 0)); add (r, bus (1, 1));
+        add (pl, bus (2, 0)); add (pr, bus (2, 1));
+
+        const bool on2 = run (1, l, r);
+        const bool on3 = run (2, pl, pr);
+
+        if (on2 && on3)
+        {
+            std::copy (l, l + n, outL);  std::copy (r, r + n, outR);
+            add (outL, pl); add (outR, pr);
+        }
+        else if (on2)
+        {
+            std::copy (l, l + n, outL);  std::copy (r, r + n, outR);
+            add (outL, bus (2, 0)); add (outR, bus (2, 1));
+        }
+        else if (on3)
+        {
+            std::copy (pl, pl + n, outL);  std::copy (pr, pr + n, outR);
+            add (outL, bus (1, 0)); add (outR, bus (1, 1));
+        }
+        else
+        {
+            std::copy (l, l + n, outL);  std::copy (r, r + n, outR);   // F1 out + F2 sources
+            add (outL, bus (2, 0)); add (outR, bus (2, 1));
+        }
     }
-    else if (on3)
-    {
-        std::copy (pl, pl + n, l);
-        std::copy (pr, pr + n, r);
-    }
+
+    add (outL, bus (3, 0));
+    add (outR, bus (3, 1));
 }
 
 void SynthVoice::publishDisplay() noexcept
 {
-    if (ctx == nullptr || serial != ctx->noteSerial)
+    if (ctx == nullptr)
+        return;
+
+    // Every voice: its own poly LFO phases (one dot per voice in the LFO display)
+    if (voiceIndex < ModContext::maxUiVoices)
+    {
+        const bool active = isVoiceActive();
+        for (size_t l = 0; l < (size_t) numLfos; ++l)
+        {
+            float p = -1.0f;
+            if (active && ! settings.lfos[l].mono)
+            {
+                const double ph = lfos[l].getPhase() + settings.lfos[l].phase;
+                p = (float) (ph - std::floor (ph));
+            }
+            ctx->uiVoiceLfoPhase[l][(size_t) voiceIndex].store (p, std::memory_order_relaxed);
+        }
+
+        // ... and its envelope positions (one dot per voice in the envelope display)
+        for (size_t e = 0; e < (size_t) numEnvs; ++e)
+        {
+            const auto& env = envs[e];
+            float pos = -1.0f;
+            if (active && ! tailing && env.isActive())
+            {
+                switch (env.getStage())
+                {
+                    case Envelope::Attack:  pos = env.getStageProgress(); break;
+                    case Envelope::Decay:   pos = 1.0f + env.getStageProgress(); break;
+                    case Envelope::Sustain: pos = 2.0f; break;
+                    case Envelope::Release: pos = 3.0f + env.getStageProgress(); break;
+                    case Envelope::Idle:
+                    default: break;
+                }
+            }
+            ctx->uiVoiceEnvLevel[e][(size_t) voiceIndex].store (env.getLevel(), std::memory_order_relaxed);
+            ctx->uiVoiceEnvPos[e][(size_t) voiceIndex].store (pos, std::memory_order_relaxed);
+        }
+    }
+
+    if (serial != ctx->noteSerial)
         return;   // only the most recently started voice drives the display
 
     for (size_t d = 0; d < offsets.size(); ++d)
@@ -312,22 +446,31 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& output, int startSam
     {
         const int chunk = juce::jmin (numSamples, scratch.getNumSamples());
         scratch.clear (0, chunk);
+        sourceBus.clear (0, chunk);
 
         auto* l = scratch.getWritePointer (0);
         auto* r = scratch.getWritePointer (1);
-
-        // All four envelopes advance together; sources pick the one they are assigned to
-        for (size_t e = 0; e < (size_t) numEnvs; ++e)
-            for (int i = 0; i < chunk; ++i)
-                envBuf[e][(size_t) i] = envs[e].getNextSample();
 
         for (int off = 0; off < chunk; off += modBlock)
         {
             const int n = juce::jmin (modBlock, chunk - off);
 
+            // All four envelopes advance together, with the timing the last sub-block modulated to
+            for (size_t e = 0; e < (size_t) numEnvs; ++e)
+                for (int i = off; i < off + n; ++i)
+                    envBuf[e][(size_t) i] = envs[e].getNextSample();
+
             // Envelope sources use the value at the end of the sub-block; the filter
             // interpolates its cutoff from the previous sub-block's value, so it lags 32 samples, smoothly
             const auto& cur = computeModulation (off + n - 1, startSample + off, n);
+
+            // Envelope volume scales what the envelope drives (sources above read the bare shape)
+            for (size_t e = 0; e < (size_t) numEnvs; ++e)
+            {
+                juce::FloatVectorOperations::multiply (envBuf[e].data() + off, cur.envs[e].volume, n);
+                envs[e].setParameters (cur.envs[e]);
+            }
+
             if (firstModBlock)
             {
                 prevExtras = extras;
@@ -337,22 +480,36 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& output, int startSam
 
             auto envFor = [&] (int index) -> const float* { return envBuf[(size_t) juce::jlimit (0, numEnvs - 1, index)].data() + off; };
 
+            auto busL = [&] (int out) { return sourceBus.getWritePointer (2 * juce::jlimit (0, (int) NumSourceOutputs - 1, out)) + off; };
+            auto busR = [&] (int out) { return sourceBus.getWritePointer (2 * juce::jlimit (0, (int) NumSourceOutputs - 1, out) + 1) + off; };
+
+            advanceGlide (n);
+
             for (size_t i = 0; i < (size_t) numOscs; ++i)
             {
                 const auto& o = cur.osc[i];
-                const double semis = (double) note - 69.0 + o.pitchSemis + extras.pitchSemis[i] + extras.globalPitch
+                const double semis = pitchNote - 69.0 + o.pitchSemis + extras.pitchSemis[i] + extras.globalPitch
                                    + bendSemis + o.drift * driftUnit;
                 const double hz = 440.0 * std::pow (2.0, semis / 12.0);
 
                 if (i == 0)
-                    oscs[0].render (o, cur.subs, hz, l + off, r + off, n, envFor (o.ampEnv),
-                                    { envFor (cur.subs[0].ampEnv), envFor (cur.subs[1].ampEnv) });
+                    oscs[0].render (o, cur.subs, hz, busL (o.output), busR (o.output), n, envFor (o.ampEnv),
+                                    { envFor (cur.subs[0].ampEnv), envFor (cur.subs[1].ampEnv) },
+                                    { busL (cur.subs[0].output), busL (cur.subs[1].output) },
+                                    { busR (cur.subs[0].output), busR (cur.subs[1].output) });
                 else
-                    oscs[i].render (o, noSubs, hz, l + off, r + off, n, envFor (o.ampEnv));
+                    oscs[i].render (o, noSubs, hz, busL (o.output), busR (o.output), n, envFor (o.ampEnv));
             }
 
-            // Filters on the summed voice (stereo: unison spread / pans are already applied)
-            renderFilters (cur, l + off, r + off, n);
+            if (cur.noise.on)
+            {
+                // Noise rate follows the played note (bend + voice pitch), scaled by its key track amount
+                const double semis = pitchNote - NoiseGen::refNote + extras.globalPitch + bendSemis;
+                noise.render (cur.noise, semis, busL (cur.noise.output), busR (cur.noise.output), n, envFor (cur.noise.ampEnv));
+            }
+
+            // Filters on the routed sources (stereo: unison spread / pans are already applied)
+            renderFilters (cur, l + off, r + off, off, n);
 
             // Velocity x modulated voice level, ramped across the sub-block
             const float targetGain = velocityGain * extras.voiceLevel;

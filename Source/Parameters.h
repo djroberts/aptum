@@ -37,18 +37,30 @@ namespace ParamIDs
     inline constexpr const char* oscDrift    = "osc1_drift";
 
     // Sub oscillators (index 0 = -1 oct, 1 = -2 oct)
-    struct SubIDs { const char* on; const char* wave; const char* level; const char* phase; const char* width; const char* model; const char* env; const char* pan; const char* octave; };
+    struct SubIDs { const char* on; const char* wave; const char* level; const char* phase; const char* width; const char* model; const char* env; const char* pan; const char* octave; const char* out; };
     inline constexpr SubIDs sub[2] {
-        { "sub1_on", "sub1_wave", "sub1_level", "sub1_phase", "sub1_width", "sub1_model", "sub1_env", "sub1_pan", "sub1_octave" },
-        { "sub2_on", "sub2_wave", "sub2_level", "sub2_phase", "sub2_width", "sub2_model", "sub2_env", "sub2_pan", "sub2_octave" },
+        { "sub1_on", "sub1_wave", "sub1_level", "sub1_phase", "sub1_width", "sub1_model", "sub1_env", "sub1_pan", "sub1_octave", "sub1_out" },
+        { "sub2_on", "sub2_wave", "sub2_level", "sub2_phase", "sub2_width", "sub2_model", "sub2_env", "sub2_pan", "sub2_octave", "sub2_out" },
     };
 
     /** Oscillator parameter ID (osc 0..2), e.g. oscID (1, "saw_on") -> "osc2_saw_on".
         Keys: <wave>_on / _level / _phase (wave = saw, pulse, sine, tri), pulse_width, unison, detune,
-        spread, pan, octave, semi, fine, level, model, drift, env (which envelope is this osc's amp env). */
+        spread, pan, octave, semi, fine, level, model, drift, env (which envelope is this osc's amp env), out (filter 1/2/3 or direct). */
     inline juce::String oscID (int osc, const juce::String& key) { return "osc" + juce::String (osc + 1) + "_" + key; }
 
-    /** Envelope parameter ID (env 0..3); key = attack / decay / sustain / release.
+    // Noise (per voice, before the filters)
+    inline constexpr const char* noiseOn    = "noise_on";
+    inline constexpr const char* noiseType  = "noise_type";
+    inline constexpr const char* noiseLevel = "noise_level";
+    inline constexpr const char* noiseTone  = "noise_tone";
+    inline constexpr const char* noisePan   = "noise_pan";
+    inline constexpr const char* noiseEnv   = "noise_env";
+    inline constexpr const char* noiseOut   = "noise_out";
+    inline constexpr const char* noiseKey   = "noise_key";
+    inline constexpr const char* noiseRate  = "noise_rate";
+
+    /** Envelope parameter ID (env 0..3); key = attack / decay / sustain / release,
+        attack_curve / decay_curve / release_curve (-1..1, 0 = straight), volume (0..1).
         Env 1 keeps the original "amp_*" IDs so saved state still loads. */
     inline juce::String envID (int env, const juce::String& key)
     {
@@ -65,7 +77,7 @@ namespace ParamIDs
         Keys: on, type, cutoff, res, drive, key, volume. */
     inline juce::String filterID (int filter, const juce::String& key) { return "filter" + juce::String (filter + 1) + "_" + key; }
 
-    /** LFO parameter ID (lfo 0..3). Keys: shape, rate, sync, division, trigger, mono, phase, delay, fade, smooth. */
+    /** LFO parameter ID (lfo 0..3). Keys: shape, rate, sync, division, trigger, mono, phase, delay, fade, smooth, volume. */
     inline juce::String lfoID (int lfo, const juce::String& key) { return "lfo" + juce::String (lfo + 1) + "_" + key; }
 
     /** Mod matrix slot parameter ID (slot 0..15). Keys: src, dst (0 = none, d + 1 = destination d), amt, bipolar. */
@@ -73,6 +85,11 @@ namespace ParamIDs
 
     /** Filters 2 and 3: series (F1 -> F2 -> F3) or parallel (F1 -> F2 + F3). */
     inline constexpr const char* filterRouting = "filter_routing";
+
+    // Voicing
+    inline constexpr const char* voiceMode   = "voice_mode";
+    inline constexpr const char* glideTime   = "voice_glide";
+    inline constexpr const char* glideAlways = "voice_glide_always";
 
     // Master
     inline constexpr const char* masterGain  = "master_gain";

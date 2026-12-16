@@ -32,14 +32,37 @@ public:
     /** Rotary area in this component's coordinates (for drop highlighting). */
     juce::Rectangle<float> getDialBounds() const;
 
+    /** Adds a secondary -1..1 "curve" parameter: right-drag (or ctrl-drag) on the dial changes it,
+        right double-click resets it, and an inner ring shows it relative to the knob's value. */
+    void setCurveParameter (juce::AudioProcessorValueTreeState& state, const juce::String& curveParamID);
+
+    /** Slider that hands right-button gestures to the knob when it has a curve parameter. */
+    struct DialSlider final : public juce::Slider
+    {
+        std::function<bool (const juce::MouseEvent&)> onCurveDown;   // returns true if it took the gesture
+        std::function<void (const juce::MouseEvent&)> onCurveDrag, onCurveUp;
+
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+
+    private:
+        bool curveGesture = false;
+    };
+
     const juce::String paramID;
-    juce::Slider slider;
-    juce::Label  label;
+    DialSlider  slider;
+    juce::Label label;
 
 private:
     std::vector<ModRing> rings;
     float live = 0.0f;
     bool exact = true;
+
+    juce::RangedAudioParameter* curveParam = nullptr;
+    std::unique_ptr<juce::ParameterAttachment> curveAttachment;
+    float curve = 0.0f, curveAtDragStart = 0.0f;
+    bool draggingCurve = false;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };

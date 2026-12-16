@@ -176,22 +176,55 @@ BipolarBar::BipolarBar (juce::RangedAudioParameter& p, juce::Colour c)
 void BipolarBar::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat().reduced (1.0f, 3.0f);
-    g.setColour (theme::track);
-    g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+    const float radius = 6.0f;
+    const bool hot = isMouseOver() || isMouseButtonDown();
 
+    juce::Path trackShape;
+    trackShape.addRoundedRectangle (b, radius);
+    g.setColour (hot ? theme::track.darker (0.04f) : theme::track);
+    g.fillPath (trackShape);
+
+    // Fill grows out of the centre: square edge at zero, rounded edge at the tip.
     const float mid = b.getCentreX();
     const float x = mid + value * b.getWidth() * 0.5f;
-    auto fill = juce::Rectangle<float>::leftTopRightBottom (juce::jmin (mid, x), b.getY(), juce::jmax (mid, x), b.getBottom());
-    g.setColour (accent.withAlpha (0.85f));
-    g.fillRoundedRectangle (fill, juce::jmin (b.getHeight() * 0.5f, fill.getWidth() * 0.5f));
+    const auto fill = juce::Rectangle<float>::leftTopRightBottom (juce::jmin (mid, x), b.getY(), juce::jmax (mid, x), b.getBottom());
+    const bool positive = x >= mid;
 
-    g.setColour (theme::textMuted.withAlpha (0.6f));
-    g.fillRect (mid - 0.5f, b.getY() - 2.0f, 1.0f, b.getHeight() + 4.0f);
+    if (fill.getWidth() > 0.0f)
+    {
+        const float r = juce::jmin (radius, fill.getWidth());
+        juce::Path fillShape;
+        fillShape.addRoundedRectangle (fill.getX(), fill.getY(), fill.getWidth(), fill.getHeight(), r, r,
+                                       ! positive, positive, ! positive, positive);
+        juce::Graphics::ScopedSaveState s (g);
+        g.reduceClipRegion (trackShape);
+        g.setColour (accent);
+        g.fillPath (fillShape);
+    }
 
+    // Zero marker
+    g.setColour (theme::textStrong.withAlpha (0.22f));
+    g.fillRect (juce::Rectangle<float> (1.5f, b.getHeight() - 6.0f).withCentre ({ mid, b.getCentreY() }));
+
+    // Value: dark on the track, white where it sits on the fill
     const int pct = juce::roundToInt (value * 100.0f);
-    g.setColour (theme::textStrong);
-    g.setFont (theme::font (11.0f, true));
-    g.drawText ((pct > 0 ? "+" : "") + juce::String (pct) + " %", b, juce::Justification::centred);
+    const auto label = (pct > 0 ? "+" : pct < 0 ? juce::String::fromUTF8 ("\xe2\x88\x92") : juce::String())
+                       + juce::String (std::abs (pct)) + "%";
+    g.setFont (theme::font (11.5f, true));
+
+    {
+        juce::Graphics::ScopedSaveState s (g);
+        g.excludeClipRegion (fill.toNearestInt());
+        g.setColour (pct == 0 ? theme::textMuted : theme::textStrong);
+        g.drawText (label, b, juce::Justification::centred);
+    }
+    if (fill.getWidth() > 0.0f)
+    {
+        juce::Graphics::ScopedSaveState s (g);
+        g.reduceClipRegion (fill.toNearestInt());
+        g.setColour (juce::Colours::white);
+        g.drawText (label, b, juce::Justification::centred);
+    }
 }
 
 void BipolarBar::mouseDown (const juce::MouseEvent&)
@@ -220,6 +253,24 @@ void BipolarBar::mouseDoubleClick (const juce::MouseEvent&)
 void BipolarBar::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
 {
     attachment.setValueAsCompleteGesture (juce::jlimit (-1.0f, 1.0f, value + (w.deltaY > 0 ? 0.01f : -0.01f)));
+}
+
+//==============================================================================
+void CrossButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    auto b = getLocalBounds().toFloat();
+    if (highlighted || down)
+    {
+        g.setColour (theme::saw.withAlpha (down ? 0.18f : 0.10f));
+        g.fillRoundedRectangle (b, 5.0f);
+    }
+
+    auto x = b.withSizeKeepingCentre (7.0f, 7.0f);
+    juce::Path cross;
+    cross.startNewSubPath (x.getTopLeft());     cross.lineTo (x.getBottomRight());
+    cross.startNewSubPath (x.getTopRight());    cross.lineTo (x.getBottomLeft());
+    g.setColour (highlighted || down ? theme::saw : theme::textMuted);
+    g.strokePath (cross, { 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
 }
 
 //==============================================================================
@@ -270,11 +321,7 @@ ModRow::ModRow (juce::AudioProcessorValueTreeState& s, int index)
     sourceBox.setTooltip ("Modulation source");
     destBox.setTooltip ("Destination (or drag a source title onto a knob)");
     bipolar.setTooltip ("Bipolar: the source swings both ways around the knob position");
-    clear.setButtonText (juce::String::fromUTF8 ("\xc3\x97"));
     clear.setTooltip ("Clear this slot");
-    clear.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
-    clear.setColour (juce::TextButton::textColourOffId, theme::textMuted);
-    clear.setColour (juce::ComboBox::outlineColourId, juce::Colours::transparentBlack);
     clear.onClick = [this]
     {
         for (const char* key : { "src", "dst", "amt", "bipolar" })
@@ -302,38 +349,55 @@ void ModRow::updateLook()
     sourceBox.setColour (juce::ComboBox::focusedOutlineColourId, c);
     destBox.setColour (juce::ComboBox::focusedOutlineColourId, c);
 
-    const float alpha = isUsed() ? 1.0f : 0.5f;
-    for (auto* comp : std::initializer_list<juce::Component*> { &amount, &bipolar, &clear })
-        comp->setAlpha (alpha);
+    // Placeholder ("—") reads as empty, real choices read as content
+    sourceBox.setColour (juce::ComboBox::textColourId, source != SrcNone ? theme::textStrong : theme::textMuted);
+    destBox.setColour (juce::ComboBox::textColourId, dest > 0 ? theme::textStrong : theme::textMuted);
+
+    const float alpha = isUsed() ? 1.0f : 0.45f;
+    amount.setAlpha (alpha);
+    bipolar.setAlpha (alpha);
+    clear.setVisible (isUsed());
     repaint();
 }
 
 void ModRow::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    if (isUsed())
+    const auto c = modSourceColour (source);
+    const bool used = isUsed();
+
+    if (used)
     {
-        g.setColour (modSourceColour (source).withAlpha (0.06f));
+        g.setColour (c.withAlpha (0.07f));
         g.fillRoundedRectangle (b.reduced (0.0f, 1.0f), 8.0f);
     }
 
-    g.setColour (isUsed() ? modSourceColour (source) : theme::textMuted.withAlpha (0.6f));
-    g.setFont (theme::font (11.0f, true));
-    g.drawText (juce::String (slot + 1), b.removeFromLeft (24.0f), juce::Justification::centred);
+    // Slot number in a small badge: filled with the source colour when active
+    auto badge = b.removeFromLeft (24.0f).withSizeKeepingCentre (18.0f, 18.0f);
+    if (used)
+    {
+        g.setColour (c);
+        g.fillRoundedRectangle (badge, 5.0f);
+    }
+    g.setColour (used ? juce::Colours::white : theme::textMuted);
+    g.setFont (theme::font (10.5f, true));
+    g.drawText (juce::String (slot + 1), badge, juce::Justification::centred);
 
-    // Arrow between source and destination
-    auto a = arrowArea.toFloat().withSizeKeepingCentre (10.0f, 8.0f);
+    // Arrow between source and destination: a thin chevron, tinted when the slot is routed
+    auto a = arrowArea.toFloat().withSizeKeepingCentre (6.0f, 10.0f);
     juce::Path arrow;
-    arrow.addTriangle (a.getX(), a.getY(), a.getX(), a.getBottom(), a.getRight(), a.getCentreY());
-    g.setColour (theme::textMuted);
-    g.fillPath (arrow);
+    arrow.startNewSubPath (a.getX(), a.getY());
+    arrow.lineTo (a.getRight(), a.getCentreY());
+    arrow.lineTo (a.getX(), a.getBottom());
+    g.setColour (source != SrcNone && dest > 0 ? c : theme::textMuted.withAlpha (0.6f));
+    g.strokePath (arrow, { 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
 }
 
 void ModRow::resized()
 {
     auto b = getLocalBounds().reduced (0, 2);
     b.removeFromLeft (24);   // slot number
-    clear.setBounds (b.removeFromRight (24));
+    clear.setBounds (b.removeFromRight (24).withSizeKeepingCentre (20, 20));
     b.removeFromRight (4);
     bipolar.setBounds (b.removeFromRight (32).reduced (0, 1));
     b.removeFromRight (6);
@@ -362,14 +426,19 @@ ModMatrixPanel::ModMatrixPanel (juce::AudioProcessorValueTreeState& s)
 
 void ModMatrixPanel::paint (juce::Graphics& g)
 {
+    if (rows.empty())
+        return;
+
+    // Labels sit exactly over the row columns (text inset matches the combo label inset)
+    const auto cols = rows.front()->getColumns();
+    const auto dx = viewport.getX();
+    auto col = [&] (juce::Rectangle<int> r) { return header.withX (r.getX() + dx).withWidth (r.getWidth()); };
+
     g.setColour (theme::textMuted);
-    g.setFont (theme::font (10.5f, true));
-    auto h = header.toFloat();
-    h.removeFromLeft (24.0f);
-    const float w = h.getWidth();
-    g.drawText ("SOURCE", h.withWidth (w * 0.3f), juce::Justification::centredLeft);
-    g.drawText ("DESTINATION", h.withTrimmedLeft (w * 0.27f).withWidth (w * 0.4f), juce::Justification::centredLeft);
-    g.drawText ("AMOUNT", h.withTrimmedRight (60.0f).removeFromRight (juce::jmin (130.0f, w / 3.0f)), juce::Justification::centred);
+    g.setFont (theme::font (10.0f, true).withExtraKerningFactor (0.08f));
+    g.drawText ("SOURCE",      col (cols.source).withTrimmedLeft (8), juce::Justification::centredLeft);
+    g.drawText ("DESTINATION", col (cols.dest).withTrimmedLeft (8),   juce::Justification::centredLeft);
+    g.drawText ("AMOUNT",      col (cols.amount),                     juce::Justification::centred);
 }
 
 void ModMatrixPanel::resized()

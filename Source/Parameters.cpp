@@ -58,6 +58,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
     const juce::StringArray envNames { "Env 1", "Env 2", "Env 3", "Env 4" };
+    const juce::StringArray outNames { "Filter 1", "Filter 2", "Filter 3", "Direct Out" };
     auto phaseAttr = Attr().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 2); });
 
     auto panAttr = Attr().withStringFromValueFunction ([] (float v, int)
@@ -121,6 +122,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         layout.add (std::make_unique<juce::AudioParameterFloat> (id ("level"), name + "Level",
                                                                  Range (0.0f, 1.0f), 0.8f, percentAttr()));
         layout.add (std::make_unique<juce::AudioParameterChoice> (id ("env"), name + "Amp Env", envNames, 0));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (id ("out"), name + "Output", outNames, 0));
     }
 
     // Subs are locked to osc 1 but each picks its own amp envelope
@@ -140,10 +142,38 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
                                                                  Range (0.05f, 0.95f), 0.5f, percentAttr()));
         layout.add (std::make_unique<juce::AudioParameterChoice> (pid (ids.model), name + "Model", modelNames(), 0));
         layout.add (std::make_unique<juce::AudioParameterChoice> (pid (ids.env), name + "Amp Env", envNames, 0));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (pid (ids.out), name + "Output", outNames, 0));
         layout.add (std::make_unique<juce::AudioParameterInt> (pid (ids.octave), name + "Octave", -3, 0, -(i + 1),
             juce::AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return signedInt (v) + " oct"; })));
         layout.add (std::make_unique<juce::AudioParameterFloat> (pid (ids.pan), name + "Pan",
                                                                  Range (-1.0f, 1.0f), 0.0f, panAttr));
+    }
+
+    // Noise
+    {
+        auto toneAttr = Attr().withStringFromValueFunction ([] (float v, int)
+                          {
+                              const int p = juce::roundToInt (v * 100.0f);
+                              return p == 0 ? juce::String ("Flat") : (p > 0 ? "Bright " : "Dark ") + juce::String (std::abs (p));
+                          })
+                          .withValueFromStringFunction ([] (const juce::String& s) { return s.getFloatValue() / 100.0f; });
+
+        layout.add (std::make_unique<juce::AudioParameterBool> (pid (noiseOn), "Noise On", false));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (pid (noiseType), "Noise Type",
+                                                                  juce::StringArray { "White", "Pink", "Arcade" }, NoiseWhite));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (pid (noiseLevel), "Noise Level",
+                                                                 Range (0.0f, 1.0f), 0.5f, percentAttr()));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (pid (noiseTone), "Noise Tone",
+                                                                 Range (-1.0f, 1.0f), 0.0f, toneAttr));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (pid (noisePan), "Noise Pan",
+                                                                 Range (-1.0f, 1.0f), 0.0f, panAttr));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (pid (noiseEnv), "Noise Amp Env", envNames, 0));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (pid (noiseOut), "Noise Output", outNames, 0));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (pid (noiseKey), "Noise Key Track",
+                                                                 Range (0.0f, 1.0f), 1.0f, percentAttr()));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (pid (noiseRate), "Noise Rate",
+            Range (-48.0f, 48.0f), 0.0f,
+            Attr().withStringFromValueFunction ([] (float v, int) { return signedInt (juce::roundToInt (v)) + " st"; })));
     }
 
     // Four ADSR envelopes (env 1 = original amp env IDs)
@@ -154,6 +184,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         layout.add (std::make_unique<juce::AudioParameterFloat> (pid (envID (e, "decay")),   name + "Decay",   timeRange(), 350.0f, timeAttr()));
         layout.add (std::make_unique<juce::AudioParameterFloat> (pid (envID (e, "sustain")), name + "Sustain", Range (0.0f, 1.0f), 0.75f, percentAttr()));
         layout.add (std::make_unique<juce::AudioParameterFloat> (pid (envID (e, "release")), name + "Release", timeRange(), 280.0f, timeAttr()));
+
+        // Curves (right-drag on the A / D / R knobs): 0 = straight
+        auto curveAttr = Attr().withStringFromValueFunction ([] (float v, int)
+                         {
+                             const int p = juce::roundToInt (v * 100.0f);
+                             return p == 0 ? juce::String ("Linear") : (p > 0 ? "+" : "") + juce::String (p) + " %";
+                         })
+                         .withValueFromStringFunction ([] (const juce::String& s) { return s.getFloatValue() / 100.0f; });
+        for (auto stage : { "attack", "decay", "release" })
+        {
+            const juce::String key = juce::String (stage) + "_curve";
+            const juce::String label = juce::String (stage).substring (0, 1).toUpperCase() + juce::String (stage).substring (1) + " Curve";
+            layout.add (std::make_unique<juce::AudioParameterFloat> (pid (envID (e, key)), name + label,
+                                                                     Range (-1.0f, 1.0f), 0.0f, curveAttr));
+        }
+
+        layout.add (std::make_unique<juce::AudioParameterFloat> (pid (envID (e, "volume")), name + "Volume", Range (0.0f, 1.0f), 1.0f, percentAttr()));
     }
 
     // Filters: per voice, after all oscillators / subs / unison are summed
@@ -245,7 +292,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             layout.add (std::make_unique<juce::AudioParameterFloat> (id ("delay"), name + "Delay", lfoTime, 0.0f, timeAttr()));
             layout.add (std::make_unique<juce::AudioParameterFloat> (id ("fade"), name + "Fade In", lfoTime, 0.0f, timeAttr()));
             layout.add (std::make_unique<juce::AudioParameterFloat> (id ("smooth"), name + "Smooth", Range (0.0f, 1.0f), 0.0f, percentAttr()));
+            layout.add (std::make_unique<juce::AudioParameterFloat> (id ("volume"), name + "Volume", Range (0.0f, 1.0f), 1.0f, percentAttr()));
         }
+    }
+
+    // Voicing
+    {
+        Range glideRange (0.0f, 2000.0f);
+        glideRange.setSkewForCentre (200.0f);
+        layout.add (std::make_unique<juce::AudioParameterChoice> (pid (voiceMode), "Voice Mode",
+                                                                  juce::StringArray { "Poly", "Mono", "Legato" }, VoicePoly));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (pid (glideTime), "Glide", glideRange, 80.0f,
+            Attr().withStringFromValueFunction ([] (float ms, int) { return ms < 1.0f ? juce::String ("Off") : (ms < 1000.0f ? juce::String (juce::roundToInt (ms)) + " ms" : juce::String (ms / 1000.0f, 2) + " s"); })));
+        layout.add (std::make_unique<juce::AudioParameterBool> (pid (glideAlways), "Glide Always", false));
     }
 
     layout.add (std::make_unique<juce::AudioParameterFloat> (pid (masterGain), "Master Gain",

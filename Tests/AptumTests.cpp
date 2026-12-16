@@ -1,6 +1,7 @@
 // Offline sanity checks: wavetable shape/scale, aliasing guard, render output, editor snapshot.
 // Build with -DAPTUM_BUILD_TESTS=ON, run: build/AptumTests_artefacts/Release/AptumTests [snapshot.png]
 
+#include "dsp/Envelope.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
 #include "PluginProcessor.h"
@@ -10,6 +11,7 @@
 #include "dsp/AnalogBank.h"
 #include "dsp/Filter.h"
 #include "dsp/Lfo.h"
+#include "dsp/Noise.h"
 #include "dsp/ModMatrix.h"
 #include "PluginEditor.h"
 
@@ -65,6 +67,45 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     const auto& bank = WavetableBank::instance();
     using Shape = WavetableBank::Shape;
+
+    std::cout << "Envelope curves" << std::endl;
+    {
+        // 100 ms attack / decay / release at 1 kHz = 100 samples per stage
+        auto run = [] (float curve, int attackSamples)
+        {
+            Envelope env;
+            env.setSampleRate (1000.0);
+            EnvSettings s;
+            s.attack = s.decay = s.release = 0.1f;
+            s.sustain = 0.5f;
+            s.attackCurve = s.decayCurve = s.releaseCurve = curve;
+            env.setParameters (s);
+            env.noteOn();
+            float v = 0.0f;
+            for (int i = 0; i < attackSamples; ++i) v = env.getNextSample();
+            return v;
+        };
+        check (std::abs (run (0.0f, 50) - 0.5f) < 0.02f, "straight attack is linear (half way = 0.5)");
+        check (run (0.6f, 50) > 0.7f && run (-0.6f, 50) < 0.3f, "positive curve rises fast, negative slow");
+        check (std::abs (run (1.0f, 100) - 1.0f) < 1e-3f && std::abs (run (-1.0f, 100) - 1.0f) < 1e-3f, "curved attacks still reach 1");
+
+        Envelope env;
+        env.setSampleRate (1000.0);
+        EnvSettings s;
+        s.attack = s.decay = s.release = 0.1f;
+        s.sustain = 0.5f;
+        s.releaseCurve = 0.8f;
+        env.setParameters (s);
+        env.noteOn();
+        for (int i = 0; i < 30; ++i) env.getNextSample();
+        const float atRelease = env.getLevel();
+        env.noteOff();
+        float first = env.getNextSample();
+        int n = 1;
+        while (env.isActive() && n < 1000) { env.getNextSample(); ++n; }
+        check (first <= atRelease && first > atRelease * 0.8f && ! env.isActive() && n <= 101,
+               "release starts from the current level and ends on time (" + juce::String (n) + " samples)");
+    }
 
     std::cout << "Wavetables" << std::endl;
     {
@@ -760,6 +801,100 @@ int main (int argc, char** argv)
         setParam (proc, ParamIDs::unison, 7.0f);
     }
 
+    std::cout << "Voicing" << std::endl;
+    {
+        AptumAudioProcessor vp;
+        vp.prepareToPlay (48000.0, 512);
+        setParam (vp, ParamIDs::sawOn, 0.0f);
+        setParam (vp, ParamIDs::sineOn, 1.0f);
+        setParam (vp, ParamIDs::unison, 1.0f);
+
+        juce::AudioBuffer<float> buffer (2, 512);
+        // Plays events (block -> message) for `blocks` blocks; returns zero-crossing frequency (Hz) and peak of the last 8 blocks
+        auto run = [&] (std::vector<std::pair<int, juce::MidiMessage>> events, int blocks)
+        {
+            int crossings = 0, count = 0;
+            float prev = 0.0f, peak = 0.0f;
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer midi;
+                for (auto& e : events)
+                    if (e.first == b) midi.addEvent (e.second, 0);
+                vp.processBlock (buffer, midi);
+                if (b >= blocks - 8)
+                    for (int i = 0; i < 512; ++i)
+                    {
+                        const float v = buffer.getSample (0, i);
+                        if (prev <= 0.0f && v > 0.0f) ++crossings;
+                        prev = v;
+                        peak = juce::jmax (peak, std::abs (v));
+                        ++count;
+                    }
+            }
+            return std::pair<double, float> (crossings * 48000.0 / count, peak);
+        };
+        auto on  = [] (int n) { return juce::MidiMessage::noteOn (1, n, (juce::uint8) 100); };
+        auto off = [] (int n) { return juce::MidiMessage::noteOff (1, n); };
+        auto silence = [&]
+        {
+            juce::MidiBuffer m;
+            m.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+            for (int b = 0; b < 400; ++b) { vp.processBlock (buffer, m); m.clear(); }
+        };
+
+        setParam (vp, ParamIDs::voiceMode, (float) VoicePoly);
+        auto poly = run ({ { 0, on (57) }, { 1, on (69) } }, 40);
+        silence();
+
+        setParam (vp, ParamIDs::voiceMode, (float) VoiceMono);
+        setParam (vp, ParamIDs::glideTime, 0.0f);
+        auto mono = run ({ { 0, on (57) }, { 1, on (69) } }, 40);
+        check (std::abs (mono.first - 440.0) < 15.0, "mono: overlapping note takes over the single voice (" + juce::String (mono.first, 1) + " Hz)");
+        check (mono.second < poly.second * 0.85f, "mono is one voice, poly sums two (peak " + juce::String (mono.second, 2) + " vs " + juce::String (poly.second, 2) + ")");
+        silence();
+
+        auto back = run ({ { 0, on (57) }, { 1, on (69) }, { 2, off (69) } }, 40);
+        check (std::abs (back.first - 220.0) < 20.0, "mono: releasing the newest note returns to the held one (" + juce::String (back.first, 1) + " Hz)");
+        silence();
+
+        setParam (vp, ParamIDs::glideTime, 1000.0f);
+        auto gliding = run ({ { 0, on (57) }, { 1, on (69) } }, 20);
+        check (gliding.first > 225.0 && gliding.first < 420.0, "mono glide is still on its way after ~0.2 s (" + juce::String (gliding.first, 1) + " Hz)");
+        silence();
+
+        setParam (vp, ParamIDs::glideTime, 1000.0f);
+        auto lone = run ({ { 0, on (69) } }, 20);
+        check (std::abs (lone.first - 440.0) < 15.0, "no glide on a lone note without 'always'");
+        silence();
+
+        setParam (vp, ParamIDs::glideAlways, 1.0f);
+        run ({ { 0, on (57) }, { 1, off (57) } }, 4);
+        silence();
+        auto always = run ({ { 0, on (69) } }, 20);
+        check (always.first > 225.0 && always.first < 420.0, "'always' glides from the previous note even without overlap (" + juce::String (always.first, 1) + " Hz)");
+        setParam (vp, ParamIDs::glideAlways, 0.0f);
+        silence();
+
+        // Legato: overlap must not retrigger the envelope (sustain 0, short decay: the first note has died away)
+        setParam (vp, ParamIDs::glideTime, 0.0f);
+        setParam (vp, ParamIDs::ampSustain, 0.0f);
+        setParam (vp, ParamIDs::ampDecay, 50.0f);
+        setParam (vp, ParamIDs::voiceMode, (float) VoiceMono);
+        auto retrig = run ({ { 0, on (57) }, { 30, on (69) } }, 34);
+        silence();
+        setParam (vp, ParamIDs::voiceMode, (float) VoiceLegato);
+        auto legato = run ({ { 0, on (57) }, { 30, on (69) } }, 34);
+        check (retrig.second > 0.05f && legato.second < 0.01f,
+               "legato overlap joins the held note's envelope position, mono retriggers (peak " + juce::String (legato.second, 3) + " vs " + juce::String (retrig.second, 3) + ")");
+        silence();
+        auto fresh = run ({ { 0, on (57) }, { 30, off (57) }, { 31, on (69) } }, 34);
+        check (fresh.second > 0.05f, "legato: a note after all keys were released starts normally (peak " + juce::String (fresh.second, 3) + ")");
+        silence();
+        setParam (vp, ParamIDs::ampSustain, 1.0f);
+        auto poly2 = run ({ { 0, on (57) }, { 10, on (69) } }, 30);
+        check (poly2.second > 0.2f, "legato is polyphonic: both held notes sound (peak " + juce::String (poly2.second, 3) + ")");
+    }
+
     std::cout << "Smoothing (" << juce::String (paramSmoothingSeconds * 1000.0, 1) << " ms)" << std::endl;
     {
         // A pure sine (unison off) so any click shows up as a sample-to-sample jump
@@ -840,6 +975,85 @@ int main (int argc, char** argv)
         setParam (proc, ParamIDs::oscLevel, 0.8f);
         setParam (proc, ParamIDs::sineOn, 0.0f);
         setParam (proc, ParamIDs::unison, 7.0f);
+    }
+
+    std::cout << "Noise" << std::endl;
+    {
+        constexpr int n = 4800;
+        std::vector<float> env ((size_t) n, 1.0f), l ((size_t) n), r ((size_t) n);
+
+        // Returns rms and "high-frequency" rms (first difference) of the left channel
+        auto run = [&] (int type, float tone, float pan, double semis = 36.0, float keyTrack = 1.0f)
+        {
+            NoiseGen g;
+            g.prepare (48000.0, 1234u);
+            NoiseSettings s;
+            s.on = true; s.type = type; s.level = 1.0f; s.tone = tone; s.pan = pan; s.keyTrack = keyTrack;
+            std::fill (l.begin(), l.end(), 0.0f);
+            std::fill (r.begin(), r.end(), 0.0f);
+            for (int off = 0; off < n; off += 32)
+                g.render (s, semis, l.data() + off, r.data() + off, 32, env.data() + off);
+            double sum = 0.0, diff = 0.0;
+            for (int i = 1; i < n; ++i) { sum += (double) l[(size_t) i] * l[(size_t) i]; const double d = l[(size_t) i] - l[(size_t) i - 1]; diff += d * d; }
+            return std::pair<float, float> { (float) std::sqrt (sum / n), (float) std::sqrt (diff / n) };
+        };
+
+        bool finite = true;
+        for (int t = 0; t < NumNoiseTypes; ++t)
+        {
+            const auto [rms, hf] = run (t, 0.0f, 0.0f);
+            finite = finite && std::isfinite (rms) && rms > 0.1f && rms < 0.8f;
+        }
+        check (finite, "white / pink / arcade all produce sane levels");
+
+        const auto flat = run (NoiseWhite, 0.0f, 0.0f), dark = run (NoiseWhite, -0.8f, 0.0f), bright = run (NoiseWhite, 0.8f, 0.0f);
+        const float ratioFlat = flat.second / flat.first, ratioDark = dark.second / dark.first, ratioBright = bright.second / bright.first;
+        check (ratioDark < ratioFlat * 0.5f && ratioBright > ratioFlat, "tone: dark loses highs, bright gains them ("
+               + juce::String (ratioDark, 2) + " / " + juce::String (ratioFlat, 2) + " / " + juce::String (ratioBright, 2) + ")");
+
+        run (NoiseWhite, 0.0f, -1.0f);
+        float rightPeak = 0.0f;
+        for (auto v : r) rightPeak = juce::jmax (rightPeak, std::abs (v));
+        check (rightPeak < 1e-4f, "noise pan -1 is hard left");
+
+        // Key tracking: a higher note runs the noise faster -> brighter, for every type; at 0 % the note doesn't matter
+        auto brightness = [] (std::pair<float, float> p) { return p.second / p.first; };
+        for (int t = 0; t < NumNoiseTypes; ++t)
+        {
+            const char* names[] = { "white", "pink", "arcade" };
+            const float lo = brightness (run (t, 0.0f, 0.0f, -24.0)), hi = brightness (run (t, 0.0f, 0.0f, 12.0));
+            const float lo0 = brightness (run (t, 0.0f, 0.0f, -24.0, 0.0f)), hi0 = brightness (run (t, 0.0f, 0.0f, 12.0, 0.0f));
+            check (hi > 1.5f * lo && std::abs (hi0 - lo0) < 0.1f * hi0,
+                   juce::String (names[t]) + " noise rate tracks the note, key 0 % ignores it (C2 " + juce::String (lo, 2)
+                   + " / C5 " + juce::String (hi, 2) + ", at 0 %: " + juce::String (lo0, 2) + " / " + juce::String (hi0, 2) + ")");
+        }
+        // Rate shifts the rate on top of key tracking: +24 st on a C2 matches a C4 with rate 0 (arcade, key 100 %)
+        {
+            NoiseGen g; NoiseSettings s; s.type = NoiseArcade; s.level = 1.0f; s.rate = 24.0f;
+            g.prepare (48000.0, 1234u);
+            std::fill (l.begin(), l.end(), 0.0f); std::fill (r.begin(), r.end(), 0.0f);
+            for (int off = 0; off < n; off += 32) g.render (s, -24.0, l.data() + off, r.data() + off, 32, env.data() + off);
+            std::vector<float> shifted = l;
+            run (NoiseArcade, 0.0f, 0.0f, 0.0);
+            float maxDiff = 0.0f;
+            for (size_t i = 0; i < shifted.size(); ++i) maxDiff = juce::jmax (maxDiff, std::abs (shifted[i] - l[i]));
+            check (maxDiff < 1e-4f, "noise rate +24 st on C2 = C4 at rate 0 (arcade)");
+
+            // White on C2: raising the rate brings back the highs
+            s.type = NoiseWhite; s.rate = 0.0f; g.prepare (48000.0, 1234u);
+            std::fill (l.begin(), l.end(), 0.0f); std::fill (r.begin(), r.end(), 0.0f);
+            const float base = brightness (run (NoiseWhite, 0.0f, 0.0f, -24.0));
+            s.rate = 36.0f;
+            std::fill (l.begin(), l.end(), 0.0f);
+            for (int off = 0; off < n; off += 32) g.render (s, -24.0, l.data() + off, r.data() + off, 32, env.data() + off);
+            double sum = 0.0, diff = 0.0;
+            for (int i = 1; i < n; ++i) { sum += (double) l[(size_t) i] * l[(size_t) i]; const double d = l[(size_t) i] - l[(size_t) i - 1]; diff += d * d; }
+            const float raised = (float) std::sqrt (diff / sum);
+            check (raised > 3.0f * base, "noise rate +36 st brightens low white noise (" + juce::String (base, 2) + " -> " + juce::String (raised, 2) + ")");
+        }
+        check (std::abs (brightness (run (NoiseWhite, 0.0f, 0.0f, 48.0)) - ratioFlat) < 0.1f * ratioFlat
+               && std::abs (brightness (run (NoiseWhite, 0.0f, 0.0f, -24.0, 0.0f)) - ratioFlat) < 0.1f * ratioFlat,
+               "white noise is full band from C7 up, and on every note at key 0 %");
     }
 
     std::cout << "Filters in the voice" << std::endl;

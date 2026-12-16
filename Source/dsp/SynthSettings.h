@@ -15,6 +15,10 @@ inline constexpr double paramSmoothingSeconds = 0.003;
 
 inline constexpr int numEnvs = 4;
 
+/** Where an oscillator / sub / noise goes: one of the three filters, or straight to the voice output
+    (choice parameter order - append only, indices are saved in state). */
+enum SourceOutput : int { OutFilter1 = 0, OutFilter2, OutFilter3, OutDirect, NumSourceOutputs };
+
 /** Waveform slots of Osc 1, in UI order. */
 enum Wave : int { WaveSaw = 0, WavePulse, WaveSine, WaveTri, NumWaves };
 
@@ -35,6 +39,7 @@ struct Osc1Settings
     int   model        = 0;      // AnalogModel
     float drift        = 0.0f;   // 0..1 analog pitch drift / tolerance
     int   ampEnv       = 0;      // envelope index 0..numEnvs-1
+    int   output       = OutFilter1;   // SourceOutput
 };
 
 /** Sub oscillator waveforms (choice parameter order - append only, indices are saved in state). */
@@ -52,9 +57,27 @@ struct SubSettings
     int   ampEnv = 0;     // envelope index 0..numEnvs-1
     float pan   = 0.0f;   // -1..1
     int   octave = 1;     // octaves below Osc 1: 0..3 (param value is the negative)
+    int   output = OutFilter1;   // SourceOutput
 };
 
 inline constexpr int numSubs = 2;   // sub 1 defaults to -1 octave, sub 2 to -2
+
+/** Noise colours (choice parameter order - append only, indices are saved in state). */
+enum NoiseType : int { NoiseWhite = 0, NoisePink, NoiseArcade, NumNoiseTypes };
+
+/** Per-voice noise generator, mixed in before the filters. */
+struct NoiseSettings
+{
+    bool  on     = false;
+    int   type   = NoiseWhite;
+    float level  = 0.5f;
+    float tone   = 0.0f;   // -1 (dark) .. 0 (flat) .. +1 (bright)
+    float pan    = 0.0f;   // -1..1
+    float keyTrack = 1.0f; // 0..1: how much the noise rate follows the played note
+    float rate   = 0.0f;   // semitones, shifts the noise rate (-48..48)
+    int   ampEnv = 0;      // envelope index 0..numEnvs-1
+    int   output = OutFilter1;   // SourceOutput
+};
 
 struct EnvSettings
 {
@@ -62,6 +85,10 @@ struct EnvSettings
     float decay   = 0.35f;
     float sustain = 0.75f;   // 0..1
     float release = 0.28f;
+    float attackCurve  = 0.0f;   // -1..1, 0 = straight (see envCurve)
+    float decayCurve   = 0.0f;
+    float releaseCurve = 0.0f;
+    float volume       = 1.0f;   // 0..1 gain on what this envelope drives (sources read the bare shape)
 };
 
 /** Filter types (choice parameter order - append only, indices are saved in state). */
@@ -112,6 +139,7 @@ struct LfoSettings
     float delay    = 0.0f;       // seconds before the LFO starts after a trigger
     float fade     = 0.0f;       // seconds to fade in after the delay
     float smooth   = 0.0f;       // 0..1 output slew (rounds squares and S&H steps)
+    float volume   = 1.0f;       // 0..1 output gain
 };
 
 //==============================================================================
@@ -148,10 +176,24 @@ struct BlockInfo
     float pressure = 0.0f;                          // channel aftertouch 0..1
 };
 
+/** Voice allocation (choice parameter order - append only, indices are saved in state).
+    Mono: one voice, overlapping notes glide and retrigger. Legato: polyphonic, but notes played while
+    others are held join their envelope / LFO position instead of retriggering. */
+enum VoiceMode : int { VoicePoly = 0, VoiceMono, VoiceLegato, NumVoiceModes };
+
+struct VoicingSettings
+{
+    int   mode         = VoicePoly;
+    float glideSeconds = 0.0f;    // portamento time, 0 = off
+    bool  glideAlways  = false;   // glide from the previous note even when notes don't overlap
+};
+
 struct SynthSettings
 {
     std::array<Osc1Settings, numOscs> osc;
     std::array<SubSettings, numSubs> subs;   // locked to osc[0]
+    NoiseSettings noise;
+    VoicingSettings voicing;
     std::array<EnvSettings, numEnvs> envs;
     std::array<FilterSettings, numFilters> filters;
     int filterRouting = RoutingSerial;

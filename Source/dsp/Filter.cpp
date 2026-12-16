@@ -29,6 +29,7 @@ void FilterSlot::prepare (double sampleRate)
     fs = sampleRate;
     // Knob glide (cutoff, resonance, drive) evaluated once per control tick; volume per sample
     smoothCoeff = 1.0 - std::exp (-(double) controlInterval / (paramSmoothingSeconds * fs));
+    cutoffCoeff = 1.0 - std::exp (-(double) controlInterval / (cutoffSmoothingSeconds * fs));
     volumeCoeff = (float) (1.0 - std::exp (-1.0 / (paramSmoothingSeconds * fs)));
     reset();
 }
@@ -170,12 +171,12 @@ double FilterSlot::tick (Chan& c, double x, int type) noexcept
 }
 
 void FilterSlot::process (const FilterSettings& p, float* l, float* r, int numSamples,
-                          float modOctStart, float modOctEnd, int midiNote) noexcept
+                          float modOctStart, float modOctEnd, float midiNote) noexcept
 {
     const int type = std::clamp (p.type, 0, NumFilterTypes - 1);
     const double targetLog2 = std::log2 (std::max (10.0f, p.cutoff));
     const double targetRes = std::clamp ((double) p.res, 0.0, 1.0);
-    const double keyOct = (double) p.keyTrack * (midiNote - 60) / 12.0;
+    const double keyOct = (double) p.keyTrack * ((double) midiNote - 60.0) / 12.0;
 
     if (! primed)
     {
@@ -194,7 +195,7 @@ void FilterSlot::process (const FilterSettings& p, float* l, float* r, int numSa
         if (--controlCountdown < 0)
         {
             controlCountdown = controlInterval - 1;
-            smoothedLog2Hz += (targetLog2 - smoothedLog2Hz) * smoothCoeff;
+            smoothedLog2Hz += (targetLog2 - smoothedLog2Hz) * cutoffCoeff;
             smoothedRes    += (targetRes - smoothedRes) * smoothCoeff;
             smoothedDrive  += (targetDrive - smoothedDrive) * (float) smoothCoeff;
             driveGain = 1.0f + 9.0f * smoothedDrive;

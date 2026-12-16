@@ -1,4 +1,5 @@
 #include "ModMatrix.h"
+#include "../Parameters.h"
 #include <cmath>
 
 namespace aptum
@@ -70,6 +71,45 @@ namespace
         auto* vl = add ({}, "Voice", "Level", DestField::VoiceLevel, 0);
         vl->virtualMin = 0.0f; vl->virtualMax = 2.0f;
 
+        add ("noise_level", "Noise", "Level", DestField::NoiseLevel, 0);
+        add ("noise_tone",  "Noise", "Tone",  DestField::NoiseTone, 0);
+        add ("noise_pan",   "Noise", "Pan",   DestField::NoisePan, 0);
+        add ("noise_key",   "Noise", "Key Track", DestField::NoiseKey, 0);
+        add ("noise_rate",  "Noise", "Rate",  DestField::NoiseRate, 0);
+
+        // Envelope and LFO knobs (appended last). An envelope / LFO can't modulate its own knobs.
+        for (int e = 0; e < numEnvs; ++e)
+        {
+            const juce::String g = "Env " + juce::String (e + 1);
+            auto envKnob = [&] (const char* key, const char* name, DestField f)
+            {
+                add (ParamIDs::envID (e, key), g, name, f, e)->env = e;
+            };
+            envKnob ("attack",        "Attack",        DestField::EnvAttack);
+            envKnob ("decay",         "Decay",         DestField::EnvDecay);
+            envKnob ("sustain",       "Sustain",       DestField::EnvSustain);
+            envKnob ("release",       "Release",       DestField::EnvRelease);
+            envKnob ("attack_curve",  "Attack Curve",  DestField::EnvAttackCurve);
+            envKnob ("decay_curve",   "Decay Curve",   DestField::EnvDecayCurve);
+            envKnob ("release_curve", "Release Curve", DestField::EnvReleaseCurve);
+            envKnob ("volume",        "Volume",        DestField::EnvVolume);
+        }
+
+        for (int l = 0; l < numLfos; ++l)
+        {
+            const juce::String g = "LFO " + juce::String (l + 1);
+            auto lfoKnob = [&] (const char* key, const char* name, DestField f)
+            {
+                add (ParamIDs::lfoID (l, key), g, name, f, l)->lfo = l;
+            };
+            lfoKnob ("rate",   "Rate",   DestField::LfoRate);
+            lfoKnob ("phase",  "Phase",  DestField::LfoPhase);
+            lfoKnob ("delay",  "Delay",  DestField::LfoDelay);
+            lfoKnob ("fade",   "Fade In", DestField::LfoFade);
+            lfoKnob ("smooth", "Smooth", DestField::LfoSmooth);
+            lfoKnob ("volume", "Volume", DestField::LfoVolume);
+        }
+
         return d;
     }
 }
@@ -100,6 +140,15 @@ bool modSourceIsBipolar (int s) noexcept
     return (s >= SrcLfo1 && s <= SrcLfo4) || s == SrcPitchBend || s == SrcRandom;
 }
 
+bool isSelfModulation (int source, const ModDest& d) noexcept
+{
+    if (source >= SrcEnv1 && source <= SrcEnv4)
+        return d.env == source - SrcEnv1;
+    if (source >= SrcLfo1 && source <= SrcLfo4)
+        return d.lfo == source - SrcLfo1;
+    return false;
+}
+
 void applyModDest (const ModDest& d, float v, float base, SynthSettings& s, VoiceModExtras& x) noexcept
 {
     const auto i = (size_t) d.index;
@@ -126,6 +175,28 @@ void applyModDest (const ModDest& d, float v, float base, SynthSettings& s, Voic
         case DestField::FilterVolume:  s.filters[i].volume = v; break;
         case DestField::GlobalPitch:   x.globalPitch = v; break;
         case DestField::VoiceLevel:    x.voiceLevel = v; break;
+        case DestField::NoiseLevel:    s.noise.level = v; break;
+        case DestField::NoiseTone:     s.noise.tone = v; break;
+        case DestField::NoisePan:      s.noise.pan = v; break;
+        case DestField::NoiseKey:      s.noise.keyTrack = v; break;
+        case DestField::NoiseRate:     s.noise.rate = v; break;
+
+        // Envelope times are plain ms here, stored in seconds
+        case DestField::EnvAttack:       s.envs[i].attack = v * 0.001f; break;
+        case DestField::EnvDecay:        s.envs[i].decay = v * 0.001f; break;
+        case DestField::EnvSustain:      s.envs[i].sustain = v; break;
+        case DestField::EnvRelease:      s.envs[i].release = v * 0.001f; break;
+        case DestField::EnvAttackCurve:  s.envs[i].attackCurve = v; break;
+        case DestField::EnvDecayCurve:   s.envs[i].decayCurve = v; break;
+        case DestField::EnvReleaseCurve: s.envs[i].releaseCurve = v; break;
+        case DestField::EnvVolume:       s.envs[i].volume = v; break;
+
+        case DestField::LfoRate:   s.lfos[i].rateHz = v; break;
+        case DestField::LfoPhase:  s.lfos[i].phase = v; break;
+        case DestField::LfoDelay:  s.lfos[i].delay = v * 0.001f; break;
+        case DestField::LfoFade:   s.lfos[i].fade = v * 0.001f; break;
+        case DestField::LfoSmooth: s.lfos[i].smooth = v; break;
+        case DestField::LfoVolume: s.lfos[i].volume = v; break;
     }
 }
 

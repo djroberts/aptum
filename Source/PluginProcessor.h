@@ -6,6 +6,7 @@
 #include "dsp/AnalogBank.h"
 #include "dsp/Lfo.h"
 #include "dsp/ModMatrix.h"
+#include "dsp/AptumSynth.h"
 
 class AptumAudioProcessor final : public juce::AudioProcessor
 {
@@ -74,32 +75,41 @@ private:
             std::atomic<float>* model = nullptr;
             std::atomic<float>* drift = nullptr;
             std::atomic<float>* env = nullptr;
+            std::atomic<float>* out = nullptr;
         };
         struct Sub { std::atomic<float>* on {}; std::atomic<float>* wave {}; std::atomic<float>* level {};
                      std::atomic<float>* phase {}; std::atomic<float>* width {}; std::atomic<float>* model {};
-                     std::atomic<float>* env {}; std::atomic<float>* pan {}; std::atomic<float>* octave {}; };
-        struct Env { std::atomic<float>* attack {}; std::atomic<float>* decay {}; std::atomic<float>* sustain {}; std::atomic<float>* release {}; };
+                     std::atomic<float>* env {}; std::atomic<float>* pan {}; std::atomic<float>* octave {}; std::atomic<float>* out {}; };
+        struct Env { std::atomic<float>* attack {}; std::atomic<float>* decay {}; std::atomic<float>* sustain {}; std::atomic<float>* release {};
+                     std::atomic<float>* attackCurve {}; std::atomic<float>* decayCurve {}; std::atomic<float>* releaseCurve {};
+                     std::atomic<float>* volume {}; };
 
         std::array<Osc, aptum::numOscs> oscs {};
         std::array<Sub, aptum::numSubs> subs {};
         std::array<Env, aptum::numEnvs> envs {};
+        struct Noise { std::atomic<float>* on {}; std::atomic<float>* type {}; std::atomic<float>* level {};
+                       std::atomic<float>* tone {}; std::atomic<float>* pan {}; std::atomic<float>* env {};
+                       std::atomic<float>* key {}; std::atomic<float>* rate {}; std::atomic<float>* out {}; } noise;
         struct Filter { std::atomic<float>* on {}; std::atomic<float>* type {}; std::atomic<float>* cutoff {}; std::atomic<float>* res {};
                         std::atomic<float>* drive {}; std::atomic<float>* key {}; std::atomic<float>* volume {}; };
         struct Lfo { std::atomic<float>* shape {}; std::atomic<float>* rate {}; std::atomic<float>* sync {}; std::atomic<float>* division {};
                      std::atomic<float>* trigger {}; std::atomic<float>* mono {}; std::atomic<float>* phase {}; std::atomic<float>* delay {};
-                     std::atomic<float>* fade {}; std::atomic<float>* smooth {}; };
+                     std::atomic<float>* fade {}; std::atomic<float>* smooth {}; std::atomic<float>* volume {}; };
         struct Mod { std::atomic<float>* src {}; std::atomic<float>* dst {}; std::atomic<float>* amt {}; std::atomic<float>* bipolar {}; };
         std::array<Lfo, aptum::numLfos> lfos {};
         std::array<Mod, aptum::numModSlots> mods {};
         std::array<Filter, aptum::numFilters> filters {};
         std::atomic<float>* filterRouting = nullptr;
+        std::atomic<float>* voiceMode = nullptr;
+        std::atomic<float>* glideTime = nullptr;
+        std::atomic<float>* glideAlways = nullptr;
         std::atomic<float>* masterGain = nullptr;
     } raw;
 
     aptum::SynthSettings settings;
     std::shared_ptr<const aptum::AnalogBank> bank;
     juce::SpinLock bankLock;
-    juce::Synthesiser synth;
+    aptum::AptumSynth synth { settings };
     juce::SmoothedValue<float> masterGain;
 
     // Modulation

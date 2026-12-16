@@ -57,6 +57,8 @@ target_sources(Aptum PRIVATE
     Source/ui/Knob.cpp
     Source/ui/WaveCard.cpp
     Source/ui/SubCard.cpp
+    Source/ui/NoisePanel.cpp
+    Source/ui/VoicingPanel.cpp
     Source/ui/WaveDisplay.cpp
     Source/ui/EnvelopeDisplay.cpp
     Source/ui/OscPanel.cpp

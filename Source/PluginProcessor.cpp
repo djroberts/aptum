@@ -44,15 +44,23 @@ AptumAudioProcessor::AptumAudioProcessor()
         r.model  = osc ("model");
         r.drift  = osc ("drift");
         r.env    = osc ("env");
+        r.out    = osc ("out");
     }
 
     for (size_t i = 0; i < (size_t) numSubs; ++i)
         raw.subs[i] = { get (sub[i].on), get (sub[i].wave), get (sub[i].level), get (sub[i].phase),
-                        get (sub[i].width), get (sub[i].model), get (sub[i].env), get (sub[i].pan), get (sub[i].octave) };
+                        get (sub[i].width), get (sub[i].model), get (sub[i].env), get (sub[i].pan), get (sub[i].octave), get (sub[i].out) };
+
+    raw.noise = { get (ParamIDs::noiseOn), get (ParamIDs::noiseType), get (ParamIDs::noiseLevel),
+                  get (ParamIDs::noiseTone), get (ParamIDs::noisePan), get (ParamIDs::noiseEnv), get (ParamIDs::noiseKey),
+                  get (ParamIDs::noiseRate), get (ParamIDs::noiseOut) };
 
     for (int e = 0; e < numEnvs; ++e)
-        raw.envs[(size_t) e] = { get (envID (e, "attack").toRawUTF8()), get (envID (e, "decay").toRawUTF8()),
-                                 get (envID (e, "sustain").toRawUTF8()), get (envID (e, "release").toRawUTF8()) };
+    {
+        auto ep = [&] (const char* key) { return get (envID (e, key).toRawUTF8()); };
+        raw.envs[(size_t) e] = { ep ("attack"), ep ("decay"), ep ("sustain"), ep ("release"),
+                                 ep ("attack_curve"), ep ("decay_curve"), ep ("release_curve"), ep ("volume") };
+    }
 
     for (int f = 0; f < numFilters; ++f)
     {
@@ -66,7 +74,7 @@ AptumAudioProcessor::AptumAudioProcessor()
     {
         auto lp = [&] (const char* key) { return get (lfoID (l, key).toRawUTF8()); };
         raw.lfos[(size_t) l] = { lp ("shape"), lp ("rate"), lp ("sync"), lp ("division"), lp ("trigger"),
-                                 lp ("mono"), lp ("phase"), lp ("delay"), lp ("fade"), lp ("smooth") };
+                                 lp ("mono"), lp ("phase"), lp ("delay"), lp ("fade"), lp ("smooth"), lp ("volume") };
     }
     for (int m = 0; m < numModSlots; ++m)
     {
@@ -91,6 +99,9 @@ AptumAudioProcessor::AptumAudioProcessor()
             modContext->ranges[d] = destParams[d]->getNormalisableRange();
         }
     }
+    raw.voiceMode = get (ParamIDs::voiceMode);
+    raw.glideTime = get (ParamIDs::glideTime);
+    raw.glideAlways = get (ParamIDs::glideAlways);
     raw.masterGain = get (ParamIDs::masterGain);   // qualified: member `masterGain` would shadow it
 
     // Build tables up front (never on the audio thread). Rebuilt for the real rate in prepareToPlay.
@@ -145,6 +156,7 @@ void AptumAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 void AptumAudioProcessor::updateSettings()
 {
     auto envIndex = [] (const std::atomic<float>* p) { return juce::jlimit (0, numEnvs - 1, juce::roundToInt (p->load())); };
+    auto outIndex = [] (const std::atomic<float>* p) { return juce::jlimit (0, (int) NumSourceOutputs - 1, juce::roundToInt (p->load())); };
 
     for (size_t n = 0; n < (size_t) numOscs; ++n)
     {
@@ -168,6 +180,7 @@ void AptumAudioProcessor::updateSettings()
         o.model       = juce::jlimit (0, NumModels - 1, juce::roundToInt (r.model->load()));
         o.drift       = r.drift->load();
         o.ampEnv      = envIndex (r.env);
+        o.output      = outIndex (r.out);
     }
 
     for (size_t i = 0; i < (size_t) numSubs; ++i)
@@ -181,9 +194,28 @@ void AptumAudioProcessor::updateSettings()
         s.width = r.width->load();
         s.model = juce::jlimit (0, NumModels - 1, juce::roundToInt (r.model->load()));
         s.ampEnv = envIndex (r.env);
+        s.output = outIndex (r.out);
         s.pan    = r.pan->load();
         s.octave = juce::jlimit (0, 3, -juce::roundToInt (r.octave->load()));
     }
+
+    {
+        const auto& r = raw.noise;
+        auto& n = settings.noise;
+        n.on     = r.on->load() > 0.5f;
+        n.type   = juce::jlimit (0, NumNoiseTypes - 1, juce::roundToInt (r.type->load()));
+        n.level  = r.level->load();
+        n.tone   = r.tone->load();
+        n.pan    = r.pan->load();
+        n.keyTrack = r.key->load();
+        n.rate     = r.rate->load();
+        n.ampEnv = envIndex (r.env);
+        n.output = outIndex (r.out);
+    }
+
+    settings.voicing.mode         = juce::jlimit (0, NumVoiceModes - 1, juce::roundToInt (raw.voiceMode->load()));
+    settings.voicing.glideSeconds = raw.glideTime->load() * 0.001f;
+    settings.voicing.glideAlways  = raw.glideAlways->load() > 0.5f;
 
     for (size_t i = 0; i < (size_t) numEnvs; ++i)
     {
@@ -193,6 +225,10 @@ void AptumAudioProcessor::updateSettings()
         e.decay   = r.decay->load()   * 0.001f;
         e.sustain = r.sustain->load();
         e.release = r.release->load() * 0.001f;
+        e.attackCurve  = r.attackCurve->load();
+        e.decayCurve   = r.decayCurve->load();
+        e.releaseCurve = r.releaseCurve->load();
+        e.volume       = r.volume->load();
     }
 
     for (size_t f = 0; f < (size_t) numFilters; ++f)
@@ -223,6 +259,7 @@ void AptumAudioProcessor::updateSettings()
         s.delay    = r.delay->load() * 0.001f;
         s.fade     = r.fade->load() * 0.001f;
         s.smooth   = r.smooth->load();
+        s.volume   = r.volume->load();
         settings.block.rateHz[l] = lfoRateHz (s, hostBpm);
     }
 
@@ -282,8 +319,18 @@ void AptumAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     // Nothing sounding: clear the knobs' live modulation display
     bool anyVoice = false;
-    for (int i = 0; i < synth.getNumVoices() && ! anyVoice; ++i)
-        anyVoice = synth.getVoice (i)->isVoiceActive();
+    for (int i = 0; i < synth.getNumVoices(); ++i)
+    {
+        if (synth.getVoice (i)->isVoiceActive())
+            anyVoice = true;
+        else if (i < ModContext::maxUiVoices)   // voices cut without a tail never render again
+        {
+            for (auto& lfo : modContext->uiVoiceLfoPhase)
+                lfo[(size_t) i].store (-1.0f, std::memory_order_relaxed);
+            for (auto& env : modContext->uiVoiceEnvPos)
+                env[(size_t) i].store (-1.0f, std::memory_order_relaxed);
+        }
+    }
     if (! anyVoice)
     {
         for (size_t d = 0; d < destParams.size(); ++d)
@@ -385,13 +432,13 @@ void AptumAudioProcessor::renderMonoLfos (int numSamples)
                 const double ppq = (hostPpq + i * beatsPerSample) / beats;
                 lfo.setPhase (ppq - std::floor (ppq));
             }
-            buf[(size_t) i] = lfo.process (s, rate, 1);
+            buf[(size_t) i] = lfo.process (s, rate, 1) * s.volume;
         }
 
         double p = lfo.getPhase() + s.phase;
         p -= std::floor (p);
         modContext->uiLfoPhase[l].store ((float) p, std::memory_order_relaxed);
-        modContext->uiLfoValue[l].store (lfo.getLastValue(), std::memory_order_relaxed);
+        modContext->uiLfoValue[l].store (lfo.getLastValue() * s.volume, std::memory_order_relaxed);
     }
 }
 

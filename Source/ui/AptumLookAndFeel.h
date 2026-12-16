@@ -24,6 +24,10 @@ public:
     juce::Label* createSliderTextBox (juce::Slider&) override;
     juce::Font getLabelFont (juce::Label&) override;
 
+    juce::Rectangle<int> getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos,
+                                           juce::Rectangle<int> parentArea) override;
+    void drawTooltip (juce::Graphics&, const juce::String& text, int width, int height) override;
+
     /** Draws a rounded white card with soft shadow, as used for every panel. */
     static void drawCard (juce::Graphics&, juce::Rectangle<float> bounds, float radius = 14.0f);
 };

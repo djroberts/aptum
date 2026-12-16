@@ -88,6 +88,7 @@ LfoDisplay::LfoDisplay (juce::AudioProcessorValueTreeState& s, const ModContext&
     : state (s), context (c), index (i), accent (a)
 {
     setInterceptsMouseClicks (false, false);
+    voicePhases.fill (-1.0f);
     startTimerHz (30);
 }
 
@@ -100,16 +101,49 @@ void LfoDisplay::timerCallback()
     const std::array<float, 6> now { v ("shape"), v ("phase"), v ("smooth"), v ("delay"), v ("fade"), v ("trigger") };
     const float p = context.uiLfoPhase[(size_t) index].load (std::memory_order_relaxed);
 
-    if (now != last || ! juce::exactlyEqual (p, livePhase))
+    static_assert (std::tuple_size_v<decltype (voicePhases)> == ModContext::maxUiVoices);
+    bool voicesChanged = false;
+    for (size_t k = 0; k < voicePhases.size(); ++k)
     {
-        // Count cycles (relative to the phase offset) so the dot walks across all drawn random steps
+        const float vp = context.uiVoiceLfoPhase[(size_t) index][k].load (std::memory_order_relaxed);
+        voicesChanged = voicesChanged || ! juce::exactlyEqual (vp, voicePhases[k]);
+        voicePhases[k] = vp;
+    }
+
+    // Wired = some matrix slot routes this LFO to a destination
+    bool isWired = false;
+    for (int m = 0; m < numModSlots && ! isWired; ++m)
+        isWired = juce::roundToInt (state.getRawParameterValue (ParamIDs::modID (m, "src"))->load()) == SrcLfo1 + index
+               && juce::roundToInt (state.getRawParameterValue (ParamIDs::modID (m, "dst"))->load()) > 0;
+
+    if (now != last || ! juce::exactlyEqual (p, livePhase) || voicesChanged || isWired != wired)
+    {
+        wired = isWired;
+        // Random shapes: follow the phase across 4 cycles and record the real output
+        auto rel = [] (float ph, float off) { const double r = (double) ph - off; return r - std::floor (r); };
         if (p < 0.0f)
-            liveCycle = 0;
-        else if (livePhase >= 0.0f)
         {
-            auto rel = [] (float ph, float off) { const float r = ph - off; return r - std::floor (r); };
-            if (rel (p, now[1]) < rel (livePhase, last[1]) - 0.5f)
-                liveCycle = (liveCycle + 1) % 4;
+            trace.clear();
+            fastLfo = false;
+        }
+        else if (livePhase < 0.0f || ! juce::exactlyEqual (now[0], last[0]))
+        {
+            trace.clear();
+            sweep = rel (p, now[1]);
+        }
+        else
+        {
+            double delta = rel (p, now[1]) - rel (livePhase, last[1]);
+            if (delta < 0.0) delta += 1.0;   // wrapped into the next cycle
+            fastLfo = delta > 0.25;          // >~7 Hz at 30 fps: a trace would alias
+            sweep += delta;
+        }
+
+        if (p >= 0.0f)
+        {
+            trace.push_back ({ sweep, context.uiLfoValue[(size_t) index].load (std::memory_order_relaxed) });
+            const auto oldest = std::find_if (trace.begin(), trace.end(), [this] (const TracePoint& t) { return t.pos > sweep - 3.9; });
+            trace.erase (trace.begin(), oldest);
         }
         last = now;
         livePhase = p;
@@ -151,33 +185,94 @@ void LfoDisplay::paint (juce::Graphics& g)
             ys[(size_t) i] = y;
         }
 
-    juce::Path line;
-    for (int i = 0; i <= n; ++i)
+    auto toY = [&plot] (float v) { return plot.getCentreY() - v * plot.getHeight() * 0.5f; };
+    auto sweepX = [&plot] (double pos) { return plot.getX() + plot.getWidth() * (float) (std::fmod (pos, 4.0) / 4.0); };
+    const bool live = wired && livePhase >= 0.0f;   // unwired: just the shape, no live dots
+    const bool tracing = randomShape && live && ! fastLfo && ! trace.empty();
+
+    if (tracing)
     {
-        const float x = plot.getX() + plot.getWidth() * (float) i / (float) n;
-        const float py = plot.getCentreY() - ys[(size_t) i] * plot.getHeight() * 0.5f;
-        i == 0 ? line.startNewSubPath (x, py) : line.lineTo (x, py);
+        // Real output, sweeping left to right; the gap ahead of the dot is where the old sweep is erased
+        juce::Path line;
+        float prevX = 0.0f;
+        for (size_t k = 0; k < trace.size(); ++k)
+        {
+            const float x = sweepX (trace[k].pos), py = toY (trace[k].value);
+            (k == 0 || x < prevX) ? line.startNewSubPath (x, py) : line.lineTo (x, py);
+            prevX = x;
+        }
+        g.setColour (accent);
+        g.strokePath (line, { 2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+    }
+    else
+    {
+        juce::Path line;
+        for (int i = 0; i <= n; ++i)
+        {
+            const float x = plot.getX() + plot.getWidth() * (float) i / (float) n;
+            i == 0 ? line.startNewSubPath (x, toY (ys[(size_t) i])) : line.lineTo (x, toY (ys[(size_t) i]));
+        }
+
+        juce::Path fill (line);
+        fill.lineTo (plot.getRight(), plot.getCentreY());
+        fill.lineTo (plot.getX(), plot.getCentreY());
+        fill.closeSubPath();
+        g.setColour (accent.withAlpha (0.14f));
+        g.fillPath (fill);
+        g.setColour (accent);
+        g.strokePath (line, { 2.6f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded });
     }
 
-    juce::Path fill (line);
-    fill.lineTo (plot.getRight(), plot.getCentreY());
-    fill.lineTo (plot.getX(), plot.getCentreY());
-    fill.closeSubPath();
-    g.setColour (accent.withAlpha (0.14f));
-    g.fillPath (fill);
-    g.setColour (accent);
-    g.strokePath (line, { 2.6f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded });
+    auto curvePoint = [&] (float phase)
+    {
+        double rel = phase - last[1];
+        rel -= std::floor (rel);
+        const int i = juce::jlimit (0, n, juce::roundToInt (rel * n));
+        return juce::Point<float> (plot.getX() + plot.getWidth() * (float) i / (float) n, toY (ys[(size_t) i]));
+    };
+
+    // Poly: the other sounding voices, smaller and behind the newest voice's dot. Random shapes
+    // are skipped: every voice has its own random steps, so they don't sit on the drawn curve.
+    // Voices on (nearly) the same spot as an already drawn dot are drawn once.
+    if (live && ! randomShape)
+    {
+        std::array<juce::Point<float>, std::tuple_size_v<decltype (voicePhases)> + 1> drawn;
+        size_t numDrawn = 0;
+        drawn[numDrawn++] = curvePoint (livePhase);
+        for (float vp : voicePhases)
+        {
+            if (vp < 0.0f)
+                continue;
+            const auto pt = curvePoint (vp);
+            if (std::any_of (drawn.begin(), drawn.begin() + (std::ptrdiff_t) numDrawn,
+                             [pt] (juce::Point<float> d) { return d.getDistanceFrom (pt) < 4.0f; }))
+                continue;
+            drawn[numDrawn++] = pt;
+            auto dot = juce::Rectangle<float> (8.0f, 8.0f).withCentre (pt);
+            g.setColour (juce::Colours::white.withAlpha (0.85f));
+            g.fillEllipse (dot);
+            g.setColour (accent.withAlpha (0.7f));
+            g.drawEllipse (dot, 1.8f);
+        }
+    }
 
     // Live position
-    if (livePhase >= 0.0f)
+    if (live)
     {
-        double rel = livePhase - last[1];
-        rel -= std::floor (rel);
-        if (randomShape)
-            rel = (liveCycle + rel) / 4.0;
-        const int i = juce::jlimit (0, n, juce::roundToInt (rel * n));
-        const juce::Point<float> pt (plot.getX() + plot.getWidth() * (float) i / (float) n,
-                                     plot.getCentreY() - ys[(size_t) i] * plot.getHeight() * 0.5f);
+        juce::Point<float> pt;
+        if (tracing)
+        {
+            pt = { sweepX (trace.back().pos), toY (trace.back().value) };
+        }
+        else if (randomShape)
+        {
+            const int i = juce::jlimit (0, n, juce::roundToInt (std::fmod (sweep, 4.0) / 4.0 * n));
+            pt = { plot.getX() + plot.getWidth() * (float) i / (float) n, toY (ys[(size_t) i]) };
+        }
+        else
+        {
+            pt = curvePoint (livePhase);
+        }
         g.setColour (accent.withAlpha (0.25f));
         g.drawVerticalLine ((int) pt.x, plot.getY(), plot.getBottom());
         auto dot = juce::Rectangle<float> (12.0f, 12.0f).withCentre (pt);
@@ -204,7 +299,8 @@ LfoPanel::LfoPanel (juce::AudioProcessorValueTreeState& s, const ModContext& ctx
       phase    (s, ParamIDs::lfoID (i, "phase"),    "Phase",  accent),
       delay    (s, ParamIDs::lfoID (i, "delay"),    "Delay",  accent),
       fade     (s, ParamIDs::lfoID (i, "fade"),     "Fade",   accent),
-      smooth   (s, ParamIDs::lfoID (i, "smooth"),   "Smooth", accent)
+      smooth   (s, ParamIDs::lfoID (i, "smooth"),   "Smooth", accent),
+      volume   (s, ParamIDs::lfoID (i, "volume"),   "Volume", accent)
 {
     sync.setButtonText ("SYNC");
     mono.setButtonText ("MONO");
@@ -217,7 +313,7 @@ LfoPanel::LfoPanel (juce::AudioProcessorValueTreeState& s, const ModContext& ctx
     }
 
     for (auto* c : std::initializer_list<juce::Component*> { &shape, &display, &sync, &mono, &trigger,
-                                                             &rate, &division, &phase, &delay, &fade, &smooth })
+                                                             &rate, &division, &phase, &delay, &fade, &smooth, &volume })
         addAndMakeVisible (c);
 
     syncAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, ParamIDs::lfoID (i, "sync"), sync);
@@ -261,11 +357,11 @@ void LfoPanel::resized()
     toggles.removeFromRight (6);
     triggerLabel = toggles;
 
-    const int w = knobs.getWidth() / 5;
+    const int w = knobs.getWidth() / 6;
     auto first = knobs.removeFromLeft (w);
     rate.setBounds (first);
     division.setBounds (first);
-    for (auto* k : { &phase, &delay, &fade, &smooth })
+    for (auto* k : { &phase, &delay, &fade, &smooth, &volume })
         k->setBounds (knobs.removeFromLeft (w));
 }
 

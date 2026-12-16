@@ -7,6 +7,8 @@
 #include "Filter.h"
 #include "Lfo.h"
 #include "ModMatrix.h"
+#include "Envelope.h"
+#include "Noise.h"
 
 namespace aptum
 {
@@ -40,6 +42,19 @@ public:
 
     void renderNextBlock (juce::AudioBuffer<float>& output, int startSample, int numSamples) override;
 
+    /** How the next startNote() behaves (set by AptumSynth right before it starts the voice; consumed once).
+        continuing: the voice is already sounding - keep oscillators / filters running instead of restarting.
+        retrigger:  restart the envelopes (from their current level when continuing).
+        glideFrom:  pitch (in notes) to glide from, < 0 = no glide.
+        joinEnvelopesOf: legato - a fresh voice takes over this voice's envelope and LFO positions instead of restarting them. */
+    void prepareNextStart (bool continuing, bool retrigger, float glideFrom, const SynthVoice* joinEnvelopesOf = nullptr) noexcept
+    {
+        next = { continuing, retrigger, glideFrom, joinEnvelopesOf };
+    }
+
+    /** Current (gliding) pitch in notes. */
+    float getPitchNote() const noexcept { return (float) pitchNote; }
+
 private:
     void updateEnvelopes();
     int  usedEnvMask() const noexcept;               // bit per envelope that an audible source uses
@@ -50,27 +65,30 @@ private:
         (the shared ones when nothing is routed). envIndex: index into envBuf (-1 = envelopes at 0). */
     const SynthSettings& computeModulation (int envIndex, int blockIndex, int n) noexcept;
     float sourceValue (int source, int envIndex) const noexcept;
-    void renderFilters (const SynthSettings&, float* l, float* r, int numSamples) noexcept;
+    void renderFilters (const SynthSettings&, float* outL, float* outR, int offset, int numSamples) noexcept;
     void publishDisplay() noexcept;
 
     const SynthSettings& settings;
     ModContext* ctx = nullptr;
 
     std::array<Osc1, numOscs> oscs;
-    std::array<juce::ADSR, numEnvs> envs;
+    std::array<Envelope, numEnvs> envs;
     std::array<std::vector<float>, numEnvs> envBuf;   // per-chunk envelope values
     std::array<SubSettings, numSubs> noSubs {};       // Osc 2/3 have no subs
+    NoiseGen noise;
     juce::AudioBuffer<float> scratch;
 
     // Filters see the full voice (all oscs, subs, unison): F1 -> F2/F3 in series or parallel
     std::array<FilterSlot, numFilters> filters;
     std::array<bool, numFilters> filterWasOn {};
     juce::AudioBuffer<float> parallelScratch;
+    juce::AudioBuffer<float> sourceBus;   // stereo pairs: sources routed to filter 1, 2, 3, direct
 
     // Modulation
     std::array<Lfo, numLfos> lfos;
     std::array<float, numLfos> lfoValue {};
-    bool lfoPhasePending = false;          // free-running poly LFOs lock to the global clock on first render
+    std::array<LfoSettings, numLfos> lfoParams {};   // LFO settings after the last modulation pass (one-block lag)
+    bool lfoPhasePending = false;         // free-running poly LFOs lock to the global clock on first render
     SynthSettings modded;
     VoiceModExtras extras, prevExtras;
     bool firstModBlock = true;
@@ -78,6 +96,12 @@ private:
     std::vector<uint8_t> touchedFlag;
     std::vector<int> touched;
     uint32_t serial = 0;
+
+    struct NextStart { bool continuing = false, retrigger = true; float glideFrom = -1.0f; const SynthVoice* join = nullptr; };
+    NextStart next;
+    void advanceGlide (int numSamples) noexcept;
+    double pitchNote = 60.0, glideStep = 0.0;   // sounding pitch in notes; semitones per sample towards `note`
+    int    glideSamples = 0;
 
     int   note        = 60;
     float velocity    = 0.0f;

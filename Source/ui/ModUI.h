@@ -79,6 +79,8 @@ public:
     void setAccent (juce::Colour c) { accent = c; repaint(); }
 
     void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override  { repaint(); }
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
@@ -89,6 +91,15 @@ private:
     juce::Colour accent;
     float value = 0.0f, dragStart = 0.0f;
     juce::ParameterAttachment attachment;
+};
+
+//==============================================================================
+/** Small painted "x" icon button (matrix clear). */
+class CrossButton final : public juce::Button
+{
+public:
+    CrossButton() : juce::Button ("clear") { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
 };
 
 //==============================================================================
@@ -103,6 +114,10 @@ public:
 
     bool isUsed() const noexcept { return source != SrcNone || dest > 0; }
 
+    /** Column positions (row-local), so the panel header can line up with them. */
+    struct Columns { juce::Rectangle<int> source, dest, amount; };
+    Columns getColumns() const { return { sourceBox.getBounds(), destBox.getBounds(), amount.getBounds() }; }
+
 private:
     void updateLook();
 
@@ -115,7 +130,7 @@ private:
     BipolarBar amount;
     PillToggle bipolar;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bipolarAttachment;
-    juce::TextButton clear;
+    CrossButton clear;
     juce::Rectangle<int> arrowArea;
 };
 

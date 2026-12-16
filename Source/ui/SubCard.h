@@ -40,14 +40,14 @@ private:
     void updateLook();
 
     juce::String title;
-    juce::Rectangle<int> envLabelBounds;
+    juce::Rectangle<int> envLabelBounds, outLabelBounds;
     juce::Colour accent;
 
     juce::ToggleButton toggle;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> toggleAttachment;
     SubWaveSelector selector;
     ModelSelector model;
-    ModelSelector envSelector;
+    ModelSelector envSelector, outSelector;
     Knob octave, level, width, phase, pan;
 };
 

@@ -42,10 +42,11 @@ public:
 
     /** Adds the oscillator output into left/right.
         oscEnv / subEnv: optional per-sample gain (the amp envelope chosen for the osc / each sub);
-        nullptr = unity. */
+        nullptr = unity. subLeft/subRight: optional per-sub destinations (nullptr = left/right). */
     void render (const Osc1Settings& osc, const std::array<SubSettings, numSubs>& subs,
                  double noteHz, float* left, float* right, int numSamples,
-                 const float* oscEnv = nullptr, std::array<const float*, numSubs> subEnv = {}) noexcept;
+                 const float* oscEnv = nullptr, std::array<const float*, numSubs> subEnv = {},
+                 std::array<float*, numSubs> subLeft = {}, std::array<float*, numSubs> subRight = {}) noexcept;
 
     /** Exposed for tests: current base accumulator phase and wrap counter (0..7). */
     double getBasePhase() const noexcept { return basePhase; }

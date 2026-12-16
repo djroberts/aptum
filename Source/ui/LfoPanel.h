@@ -26,8 +26,12 @@ private:
     juce::ParameterAttachment attachment;
 };
 
-/** One LFO cycle (with phase offset and smoothing; random shapes show 4 cycles of a representative pattern)
-    plus a dot that follows the live LFO (the mono LFO, or the newest voice's). */
+/** One LFO cycle (with phase offset and smoothing). Random shapes have no fixed cycle: while
+    playing they trace the real LFO output over 4 cycles (sweeping like a scope), otherwise
+    a representative pattern
+    plus a dot that follows the live LFO (the mono LFO, or the newest voice's). Poly LFOs on
+    fixed shapes also show a smaller dot for every other sounding voice (overlapping dots are
+    drawn once). Nothing live is shown while the LFO isn't routed in the mod matrix. */
 class LfoDisplay final : public juce::Component, private juce::Timer
 {
 public:
@@ -44,7 +48,12 @@ private:
     int index;
     juce::Colour accent;
     float livePhase = -1.0f;
-    int liveCycle = 0;              // random shapes draw 4 cycles; which one the dot is in
+    bool wired = false;                     // routed in the mod matrix; unwired LFOs show no live dots
+    std::array<float, 16> voicePhases {};   // per voice (-1 = idle); size = ModContext::maxUiVoices
+    double sweep = 0.0;             // random shapes: cycles since the trace started (window = 4 cycles)
+    bool fastLfo = false;           // too fast to trace at the UI rate: draw the representative pattern
+    struct TracePoint { double pos; float value; };
+    std::vector<TracePoint> trace;  // real LFO output over the last 4 cycles (random shapes)
     std::array<float, 6> last {};
 };
 
@@ -65,7 +74,7 @@ private:
     juce::ToggleButton sync, mono;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncAttachment, monoAttachment;
     ModelSelector trigger;
-    Knob rate, division, phase, delay, fade, smooth;
+    Knob rate, division, phase, delay, fade, smooth, volume;
     juce::Rectangle<int> triggerLabel;
 };
 

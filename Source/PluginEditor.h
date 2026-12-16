@@ -8,15 +8,17 @@
 #include "ui/LfoPanel.h"
 #include "ui/ModelSelector.h"
 #include "ui/ModUI.h"
+#include "ui/NoisePanel.h"
 #include "ui/OscPanel.h"
 #include "ui/SubCard.h"
 #include "ui/TabBar.h"
+#include "ui/VoicingPanel.h"
 
 /** The whole UI at its design size. The editor scales it to the window. */
 class AptumMainView final : public juce::Component, private juce::Timer
 {
 public:
-    static constexpr int designWidth  = 1780;
+    static constexpr int designWidth  = 2028;
     static constexpr int designHeight = 972;
 
     explicit AptumMainView (AptumAudioProcessor&);
@@ -44,6 +46,8 @@ private:
     AptumAudioProcessor& processor;
 
     aptum::SubCard sub1Card, sub2Card;
+    aptum::NoisePanel noisePanel;
+    aptum::VoicingPanel voicingPanel;
 
     aptum::TabBar oscTabs, envTabs, lfoTabs;
     std::array<std::unique_ptr<aptum::OscPanel>, aptum::numOscs> oscPanels;
@@ -64,7 +68,7 @@ private:
 
     std::vector<std::pair<aptum::Knob*, int>> knobDests;   // every modulatable knob and its destination
 
-    juce::Rectangle<int> headerArea, subPanel, oscArea, envArea, lfoArea, filterPanel, matrixArea, keyboardPanel;
+    juce::Rectangle<int> headerArea, subPanel, noiseArea, oscArea, envArea, lfoArea, filterPanel, voicingArea, matrixArea, keyboardPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AptumMainView)
 };

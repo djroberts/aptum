@@ -112,6 +112,7 @@ SubCard::SubCard (juce::AudioProcessorValueTreeState& state, int subIndex, juce:
       selector (*state.getParameter (ParamIDs::sub[subIndex].wave), c),
       model (state, ParamIDs::sub[subIndex].model, c),
       envSelector (state, ParamIDs::sub[subIndex].env, c, "Amp envelope"),
+      outSelector (state, ParamIDs::sub[subIndex].out, c, "Output: filter 1 / 2 / 3 or direct out"),
       octave (state, ParamIDs::sub[subIndex].octave, "Octave", c),
       level (state, ParamIDs::sub[subIndex].level, "Level", c),
       width (state, ParamIDs::sub[subIndex].width, "Width", c),
@@ -122,7 +123,7 @@ SubCard::SubCard (juce::AudioProcessorValueTreeState& state, int subIndex, juce:
     toggle.onStateChange = [this] { updateLook(); };
     selector.onChange = [this] { updateLook(); };
 
-    for (auto* comp : std::initializer_list<juce::Component*> { &toggle, &model, &envSelector, &selector, &octave, &level, &width, &phase, &pan })
+    for (auto* comp : std::initializer_list<juce::Component*> { &toggle, &model, &envSelector, &outSelector, &selector, &octave, &level, &width, &phase, &pan })
         addAndMakeVisible (comp);
 
     toggleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, ParamIDs::sub[subIndex].on, toggle);
@@ -137,6 +138,7 @@ void SubCard::updateLook()
     selector.setAlpha (alpha);
     model.setAlpha (alpha);
     envSelector.setAlpha (alpha);
+    outSelector.setAlpha (alpha);
     octave.setAlpha (alpha);
     level.setAlpha (alpha);
     phase.setAlpha (alpha);
@@ -163,7 +165,8 @@ void SubCard::paint (juce::Graphics& g)
 
     g.setColour (theme::textMuted);
     g.setFont (theme::font (10.5f, true));
-    g.drawText ("AMP ENV", envLabelBounds, juce::Justification::centredLeft);
+    g.drawText ("ENV", envLabelBounds, juce::Justification::centredLeft);
+    g.drawText ("OUT", outLabelBounds, juce::Justification::centredLeft);
 }
 
 void SubCard::resized()
@@ -179,8 +182,13 @@ void SubCard::resized()
     b.removeFromTop (6);
 
     auto envRow = b.removeFromTop (22).reduced (2, 0);
-    envLabelBounds = envRow.removeFromLeft (64);
-    envSelector.setBounds (envRow);
+    const int half = envRow.getWidth() / 2;
+    auto envHalf = envRow.removeFromLeft (half);
+    envRow.removeFromLeft (8);
+    envLabelBounds = envHalf.removeFromLeft (30);
+    envSelector.setBounds (envHalf);
+    outLabelBounds = envRow.removeFromLeft (30);
+    outSelector.setBounds (envRow);
     b.removeFromTop (4);
     b.removeFromBottom (6);
 

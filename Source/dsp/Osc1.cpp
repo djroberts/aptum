@@ -90,7 +90,8 @@ void Osc1::noteOn (const Osc1Settings& s, const std::array<SubSettings, numSubs>
 
 void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>& subs,
                    double noteHz, float* left, float* right, int numSamples,
-                   const float* oscEnv, std::array<const float*, numSubs> subEnv) noexcept
+                   const float* oscEnv, std::array<const float*, numSubs> subEnv,
+                   std::array<float*, numSubs> subLeft, std::array<float*, numSubs> subRight) noexcept
 {
     using Shape = AnalogBank::Shape;
     using Pair  = AnalogBank::Pair;
@@ -250,7 +251,6 @@ void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>
         }
 
         // --- Subs (centred, locked to the base clock) ---
-        float subL = 0.0f, subR = 0.0f;
 
         for (size_t k = 0; k < (size_t) numSubs; ++k)
         {
@@ -274,13 +274,13 @@ void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>
                 v = subT[k].read (sp);
 
             const float sv = lvl * v * (subEnv[k] != nullptr ? subEnv[k][i] : 1.0f);
-            subL += sv * gl;
-            subR += sv * gr;
+            (subLeft[k] != nullptr ? subLeft[k] : left)[i]   += sv * gl;
+            (subRight[k] != nullptr ? subRight[k] : right)[i] += sv * gr;
         }
 
         const float oscGain = oscEnv != nullptr ? oscEnv[i] : 1.0f;
-        left[i]  += outL * oscGain + subL;
-        right[i] += outR * oscGain + subR;
+        left[i]  += outL * oscGain;
+        right[i] += outR * oscGain;
 
         // --- Advance the base clock ---
         basePhase += baseInc;

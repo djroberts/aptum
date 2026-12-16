@@ -18,6 +18,7 @@ OscPanel::OscPanel (juce::AudioProcessorValueTreeState& s, int o, WaveDisplay::B
       triCard   (s, WaveTri,   "Tri",   ParamIDs::oscID (o, "tri_on"),   ParamIDs::oscID (o, "tri_level"),   ParamIDs::oscID (o, "tri_phase"),   {}, {}, theme::tri),
       model       (s, ParamIDs::oscID (o, "model"), accent),
       envSelector (s, ParamIDs::oscID (o, "env"), accent, "Amp envelope"),
+      outSelector (s, ParamIDs::oscID (o, "out"), accent, "Output: filter 1 / 2 / 3 or direct out"),
       unison (s, ParamIDs::oscID (o, "unison"), "Unison", theme::unison),
       detune (s, ParamIDs::oscID (o, "detune"), "Detune", theme::unison),
       spread (s, ParamIDs::oscID (o, "spread"), "Spread", theme::unison),
@@ -29,7 +30,7 @@ OscPanel::OscPanel (juce::AudioProcessorValueTreeState& s, int o, WaveDisplay::B
       level  (s, ParamIDs::oscID (o, "level"),  "Level",  theme::master)
 {
     for (auto* c : std::initializer_list<juce::Component*> {
-             &waveDisplay, &sawCard, &pulseCard, &sineCard, &triCard, &model, &envSelector,
+             &waveDisplay, &sawCard, &pulseCard, &sineCard, &triCard, &model, &envSelector, &outSelector,
              &unison, &detune, &spread, &pan, &octave, &semi, &fine, &drift, &level })
         addAndMakeVisible (c);
 }
@@ -40,6 +41,7 @@ void OscPanel::paint (juce::Graphics& g)
     g.setFont (theme::font (10.5f, true));
     g.drawText ("MODEL", modelLabel, juce::Justification::centredRight);
     g.drawText ("AMP ENV", envLabel, juce::Justification::centredRight);
+    g.drawText ("OUT", outLabel, juce::Justification::centredRight);
 
     // Divider above the global row
     g.setColour (theme::panelBorder);
@@ -51,9 +53,15 @@ void OscPanel::resized()
     auto b = getLocalBounds().reduced (18, 0);
     auto titleRow = b.removeFromTop (titleHeight);
     model.setBounds (titleRow.removeFromRight (130).withSizeKeepingCentre (130, 24).translated (0, 2));
+    titleRow.removeFromRight (8);
     modelLabel = titleRow.removeFromRight (50).withSizeKeepingCentre (46, 24).translated (0, 2);
     titleRow.removeFromRight (8);
+    outSelector.setBounds (titleRow.removeFromRight (86).withSizeKeepingCentre (86, 24).translated (0, 2));
+    titleRow.removeFromRight (8);
+    outLabel = titleRow.removeFromRight (30).withSizeKeepingCentre (28, 24).translated (0, 2);
+    titleRow.removeFromRight (8);
     envSelector.setBounds (titleRow.removeFromRight (74).withSizeKeepingCentre (74, 24).translated (0, 2));
+    titleRow.removeFromRight (8);
     envLabel = titleRow.removeFromRight (56).withSizeKeepingCentre (54, 24).translated (0, 2);
     b.removeFromBottom (14);
 

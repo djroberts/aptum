@@ -24,10 +24,10 @@ public:
 private:
     WaveDisplay waveDisplay;
     WaveCard sawCard, pulseCard, sineCard, triCard;
-    ModelSelector model, envSelector;
+    ModelSelector model, envSelector, outSelector;
     Knob unison, detune, spread, pan, octave, semi, fine, drift, level;
 
-    juce::Rectangle<int> modelLabel, envLabel;
+    juce::Rectangle<int> modelLabel, envLabel, outLabel;
 };
 
 } // namespace aptum

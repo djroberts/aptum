@@ -8,9 +8,11 @@ using namespace aptum;
 namespace
 {
     constexpr int subPanelWidth  = 250;
+    constexpr int noisePanelWidth = 230;
     constexpr int oscPanelWidth  = 758;
     constexpr int envPanelWidth  = 318;
     constexpr int matrixWidth    = 560;
+    constexpr int voicingWidth   = 230;
     constexpr int filterPanelHeight = 286;
     constexpr int margin         = 18;
     constexpr int titleHeight    = 40;
@@ -29,6 +31,8 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
     : processor (p),
       sub1Card (p.apvts, 0, theme::sub1),
       sub2Card (p.apvts, 1, theme::sub2),
+      noisePanel (p.apvts, theme::noise),
+      voicingPanel (p.apvts, theme::pitch),
       oscTabs ({ "1", "2", "3" }, { theme::saw, theme::pulse, theme::tri }),
       envTabs ({ "1", "2", "3", "4" }, { theme::env }),
       lfoTabs ({ "1", "2", "3", "4" }, { theme::lfo }),
@@ -39,11 +43,13 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
       master  (p.apvts, ParamIDs::masterGain, "Master",  theme::master),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
+    tooltips.setOpaque (false);   // rounded bubble + shadow: let the view show through the corners
+
     const juce::Colour oscAccents[] = { theme::saw, theme::pulse, theme::tri };
     for (int i = 0; i < numOscs; ++i)
         oscPanels[(size_t) i] = std::make_unique<OscPanel> (p.apvts, i, [&p] { return p.getBank(); }, oscAccents[i]);
     for (int i = 0; i < numEnvs; ++i)
-        envPanels[(size_t) i] = std::make_unique<EnvPanel> (p.apvts, i, theme::env);
+        envPanels[(size_t) i] = std::make_unique<EnvPanel> (p.apvts, p.getModContext(), i, theme::env);
     for (int i = 0; i < numLfos; ++i)
         lfoPanels[(size_t) i] = std::make_unique<LfoPanel> (p.apvts, p.getModContext(), i, theme::lfo);
 
@@ -58,7 +64,7 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
     for (auto& panel : envPanels) addChildComponent (*panel);
     for (auto& panel : lfoPanels) addChildComponent (*panel);
 
-    for (auto* c : std::initializer_list<juce::Component*> { &sub1Card, &sub2Card, &routingSelector, &matrix, &master, &keyboard })
+    for (auto* c : std::initializer_list<juce::Component*> { &sub1Card, &sub2Card, &noisePanel, &voicingPanel, &routingSelector, &matrix, &master, &keyboard })
         addAndMakeVisible (c);
 
     // Tab strips and draggable titles sit on top of the panels' title rows
@@ -265,13 +271,15 @@ void AptumMainView::paint (juce::Graphics& g)
     g.drawText ("bread & butter poly synth", brand, juce::Justification::topLeft);
 
     // Panels
-    for (auto r : { subPanel, oscArea, envArea, lfoArea, filterPanel, matrixArea, keyboardPanel })
+    for (auto r : { subPanel, noiseArea, oscArea, envArea, lfoArea, filterPanel, voicingArea, matrixArea, keyboardPanel })
         AptumLookAndFeel::drawCard (g, r.toFloat());
 
     drawSectionTitle (g, subPanel, "SUB", "locked to osc 1", theme::sub1);
+    drawSectionTitle (g, noiseArea, "NOISE", "per voice", theme::noise);
     const juce::Colour oscAccents[] = { theme::saw, theme::pulse, theme::tri };
     drawSectionTitle (g, oscArea, "OSC " + juce::String (oscTabs.getSelected() + 1), {}, oscAccents[oscTabs.getSelected()]);
     drawSectionTitle (g, filterPanel, "FILTERS", "per voice:  all oscillators  >  F1  >  F2 / F3", theme::filter1);
+    drawSectionTitle (g, voicingArea, "VOICING", {}, theme::pitch);
     drawSectionTitle (g, matrixArea, "MOD MATRIX", "drag an ENV / LFO title onto any knob", theme::lfo);
 
     g.setColour (theme::textMuted);
@@ -294,6 +302,9 @@ void AptumMainView::resized()
     auto row2 = bounds.removeFromBottom (filterPanelHeight);
     bounds.removeFromBottom (margin);
 
+    noiseArea = bounds.removeFromLeft (noisePanelWidth);
+    bounds.removeFromLeft (margin);
+    noisePanel.setBounds (noiseArea);
     subPanel = bounds.removeFromLeft (subPanelWidth);
     bounds.removeFromLeft (margin);
     oscArea = bounds.removeFromLeft (oscPanelWidth);
@@ -304,6 +315,9 @@ void AptumMainView::resized()
 
     matrixArea = row2.removeFromRight (matrixWidth);
     row2.removeFromRight (margin);
+    voicingArea = row2.removeFromRight (voicingWidth);
+    row2.removeFromRight (margin);
+    voicingPanel.setBounds (voicingArea);
     filterPanel = row2;
 
     // --- Subs (two rows) ---

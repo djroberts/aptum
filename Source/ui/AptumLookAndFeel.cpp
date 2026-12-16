@@ -26,8 +26,58 @@ AptumLookAndFeel::AptumLookAndFeel()
     setColour (juce::PopupMenu::highlightedTextColourId, theme::textStrong);
     setColour (juce::BubbleComponent::backgroundColourId, theme::panel);
     setColour (juce::BubbleComponent::outlineColourId, theme::panelBorder);
-    setColour (juce::TooltipWindow::backgroundColourId, theme::panel);
-    setColour (juce::TooltipWindow::textColourId, theme::textStrong);
+    setColour (juce::TooltipWindow::backgroundColourId, theme::textStrong);
+    setColour (juce::TooltipWindow::outlineColourId, juce::Colour (0xff3a3f5c));
+    setColour (juce::TooltipWindow::textColourId, juce::Colours::white);
+}
+
+//==============================================================================
+namespace
+{
+    constexpr float tooltipPadX = 10.0f, tooltipPadY = 6.0f, tooltipMaxWidth = 280.0f;
+    constexpr int   tooltipShadow = 6;   // room around the bubble for its drop shadow
+
+    juce::TextLayout layoutTooltip (const juce::String& text, juce::Colour colour)
+    {
+        juce::AttributedString s;
+        s.setJustification (juce::Justification::centredLeft);
+        s.append (text, theme::font (13.0f), colour);
+
+        juce::TextLayout tl;
+        tl.createLayoutWithBalancedLineLengths (s, tooltipMaxWidth);
+        return tl;
+    }
+}
+
+juce::Rectangle<int> AptumLookAndFeel::getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos,
+                                                         juce::Rectangle<int> parentArea)
+{
+    const auto tl = layoutTooltip (tipText, juce::Colours::white);
+    const int w = (int) std::ceil (tl.getWidth()  + tooltipPadX * 2.0f) + tooltipShadow * 2;
+    const int h = (int) std::ceil (tl.getHeight() + tooltipPadY * 2.0f) + tooltipShadow * 2;
+
+    return juce::Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 4) : screenPos.x + 12,
+                                 screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 2) : screenPos.y + 14,
+                                 w, h)
+             .constrainedWithin (parentArea);
+}
+
+void AptumLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& text, int width, int height)
+{
+    const auto bubble = juce::Rectangle<float> ((float) width, (float) height).reduced ((float) tooltipShadow);
+    constexpr float radius = 7.0f;
+
+    juce::Path p;
+    p.addRoundedRectangle (bubble, radius);
+    juce::DropShadow (juce::Colour (0xff1a1d2e).withAlpha (0.25f), tooltipShadow, { 0, 2 }).drawForPath (g, p);
+
+    g.setColour (findColour (juce::TooltipWindow::backgroundColourId));
+    g.fillPath (p);
+    g.setColour (findColour (juce::TooltipWindow::outlineColourId));
+    g.strokePath (p, juce::PathStrokeType (1.0f));
+
+    layoutTooltip (text, findColour (juce::TooltipWindow::textColourId))
+        .draw (g, bubble.reduced (tooltipPadX, tooltipPadY));
 }
 
 void AptumLookAndFeel::drawCard (juce::Graphics& g, juce::Rectangle<float> bounds, float radius)
@@ -158,7 +208,7 @@ void AptumLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& l
 {
     label.setBounds (8, 1, box.getWidth() - 26, box.getHeight() - 2);
     label.setFont (getComboBoxFont (box));
-    label.setColour (juce::Label::textColourId, theme::textStrong);
+    label.setColour (juce::Label::textColourId, box.findColour (juce::ComboBox::textColourId));
 }
 
 juce::Font AptumLookAndFeel::getPopupMenuFont()

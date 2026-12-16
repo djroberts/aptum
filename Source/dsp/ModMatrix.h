@@ -16,7 +16,10 @@ enum class DestField
     OscPitch, OscFine, OscLevel, OscWaveLevel, OscWavePhase, OscPulseWidth, OscDetune, OscSpread, OscPan, OscDrift,
     SubLevel, SubWidth, SubPhase, SubPan,
     FilterCutoff, FilterRes, FilterDrive, FilterKey, FilterVolume,
-    GlobalPitch, VoiceLevel
+    GlobalPitch, VoiceLevel,
+    NoiseLevel, NoiseTone, NoisePan, NoiseKey, NoiseRate,
+    EnvAttack, EnvDecay, EnvSustain, EnvRelease, EnvAttackCurve, EnvDecayCurve, EnvReleaseCurve, EnvVolume,
+    LfoRate, LfoPhase, LfoDelay, LfoFade, LfoSmooth, LfoVolume
 };
 
 /** A modulation destination. Real ones mirror a parameter (modulation moves the knob
@@ -30,6 +33,8 @@ struct ModDest
     int index = 0;                     // osc / sub / filter number
     int wave = 0;                      // waveform for OscWaveLevel / OscWavePhase
     float virtualMin = 0.0f, virtualMax = 1.0f;   // plain range of virtual destinations
+    int env = -1;                      // envelope this knob belongs to, -1 = none
+    int lfo = -1;                      // LFO this knob belongs to, -1 = none
 
     bool isVirtual() const noexcept { return paramID.isEmpty(); }
     juce::String fullName() const { return group + " " + name; }
@@ -43,6 +48,9 @@ int findModDest (const juce::String& paramID);
 
 juce::StringArray modSourceNames();
 bool modSourceIsBipolar (int source) noexcept;   // natural polarity of the source signal
+
+/** True when a source routes to a knob of its own envelope / LFO (ignored: no self-modulation). */
+bool isSelfModulation (int source, const ModDest&) noexcept;
 
 /** Extra per-voice results that aren't plain settings fields. */
 struct VoiceModExtras
@@ -67,6 +75,12 @@ struct ModContext
             liveOffset[i] = 0.0f;
         for (auto& a : uiLfoPhase) a = -1.0f;
         for (auto& a : uiLfoValue) a = 0.0f;
+        for (auto& lfo : uiVoiceLfoPhase)
+            for (auto& a : lfo) a = -1.0f;
+        for (auto& env : uiVoiceEnvPos)
+            for (auto& a : env) a = -1.0f;
+        for (auto& env : uiVoiceEnvLevel)
+            for (auto& a : env) a = 0.0f;
     }
 
     std::vector<juce::NormalisableRange<float>> ranges;   // per destination
@@ -76,6 +90,14 @@ struct ModContext
     // Display: modulation of the most recently started voice, LFO phases (-1 = idle)
     std::unique_ptr<std::atomic<float>[]> liveOffset;
     std::array<std::atomic<float>, numLfos> uiLfoPhase, uiLfoValue;
+
+    // Display: every voice's poly LFO phase, indexed by voice (-1 = voice idle or LFO is mono)
+    static constexpr int maxUiVoices = 16;
+    std::array<std::array<std::atomic<float>, maxUiVoices>, numLfos> uiVoiceLfoPhase;
+
+    // Display: every voice's envelope position. pos = stage + progress (0..1 attack, 1..2 decay,
+    // 2 = sustain, 3..4 release; -1 = voice idle / envelope done), level = current output 0..1
+    std::array<std::array<std::atomic<float>, maxUiVoices>, numEnvs> uiVoiceEnvPos, uiVoiceEnvLevel;
 
     uint32_t noteSerial = 0;     // audio thread only: increments per note-on
 };
