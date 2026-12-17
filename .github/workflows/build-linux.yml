@@ -1,0 +1,88 @@
+name: Build Linux
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux archive (VST3, CLAP)
+    # 22.04 keeps the glibc requirement low so the binaries run on most current distros.
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config git \
+            libasound2-dev libjack-jackd2-dev \
+            libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev \
+            libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Package
+        run: |
+          VERSION=$(sed -nE 's/^project\(Aptum VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          VST3=$(find build -type d -name Aptum.vst3 | head -n 1)
+          CLAP=$(find build -type f -name Aptum.clap | head -n 1)
+          test -n "$VST3" || { echo "Aptum.vst3 not found"; exit 1; }
+          test -n "$CLAP" || { echo "Aptum.clap not found"; exit 1; }
+          # Fail the build if the binaries are not real x86-64 shared objects.
+          file "$VST3"/Contents/x86_64-linux/Aptum.so "$CLAP" | tee /dev/stderr | grep -c "ELF 64-bit" | grep -qx 2
+
+          PKG=Aptum-Linux
+          rm -rf "$PKG"
+          mkdir -p "$PKG/VST3" "$PKG/CLAP" "$PKG/Presets"
+          cp -R "$VST3" "$PKG/VST3/"
+          cp "$CLAP" "$PKG/CLAP/"
+          cp -R Presets/. "$PKG/Presets/"
+          cat > "$PKG/install.sh" <<'EOF'
+          #!/usr/bin/env bash
+          # Installs Aptum for the current user (no root needed).
+          set -euo pipefail
+          here="$(cd "$(dirname "$0")" && pwd)"
+          mkdir -p "$HOME/.vst3" "$HOME/.clap" "$HOME/.local/share/Gargoyle/Aptum/Presets"
+          rm -rf "$HOME/.vst3/Aptum.vst3"
+          cp -R "$here/VST3/Aptum.vst3" "$HOME/.vst3/"
+          cp "$here/CLAP/Aptum.clap" "$HOME/.clap/"
+          cp -R "$here/Presets/." "$HOME/.local/share/Gargoyle/Aptum/Presets/"
+          echo "Installed Aptum to ~/.vst3, ~/.clap and ~/.local/share/Gargoyle/Aptum/Presets"
+          EOF
+          chmod +x "$PKG/install.sh"
+          tar -czf Aptum-Linux.tar.gz "$PKG"
+          echo "Packaged $VERSION"; tar -tzf Aptum-Linux.tar.gz | head -n 20
+
+      - name: Upload artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aptum-Linux
+          path: Aptum-Linux.tar.gz
+
+      - name: Publish to GitHub release
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Release tag = version in CMakeLists.txt (or the pushed v* tag).
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(sed -nE 's/^project\(Aptum VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)"
+          fi
+          # Another workflow may create the release first; ignore "already exists".
+          gh release create "$TAG" --target "${GITHUB_SHA}" --title "Aptum $TAG" --generate-notes || true
+          gh release upload "$TAG" Aptum-Linux.tar.gz --clobber

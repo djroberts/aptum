@@ -24,6 +24,7 @@ Each release contains an installer per platform:
 |------|----------|----------|
 | `Aptum-macOS-Installer.pkg` | macOS (Apple Silicon + Intel) | VST3, AU, CLAP (selectable) to `/Library/Audio/Plug-Ins/{VST3,Components,CLAP}` |
 | `Aptum-Windows-Installer.exe` | Windows (64-bit) | VST3, CLAP (selectable) to `C:\Program Files\Common Files\{VST3,CLAP}` |
+| `Aptum-Linux.tar.gz` | Linux (x86-64) | VST3, CLAP, presets via `install.sh` to `~/.vst3`, `~/.clap` (untested by the author) |
 
 ### macOS
 
@@ -184,6 +185,7 @@ Two independent workflows build on every push and pull request, each producing a
 
 - `.github/workflows/build-macos.yml`: universal `.pkg` installer (VST3, AU, CLAP, selectable).
 - `.github/workflows/build-windows.yml`: Inno Setup `.exe` installer (VST3, CLAP, selectable).
+- `.github/workflows/build-linux.yml`: `Aptum-Linux.tar.gz` (VST3, CLAP, presets, `install.sh`), x86-64, built on Ubuntu 22.04.
 
 Every push to `main` publishes the installers to the GitHub release named after the version in
 `CMakeLists.txt` (e.g. `v1.1.6`); each workflow attaches its own installer as soon as it finishes

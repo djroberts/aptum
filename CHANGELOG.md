@@ -3,6 +3,11 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [1.3.0] - 2026-12-17
+
+### Added
+- Linux (x86-64) build: a GitHub Action produces `Aptum-Linux.tar.gz` with VST3, CLAP, the factory presets and an `install.sh` that installs for the current user. Built on Ubuntu 22.04; not yet tested on real Linux hosts.
+
 ## [1.2.1] - 2026-12-17
 
 ### Changed
