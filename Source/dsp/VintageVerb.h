@@ -54,7 +54,7 @@ public:
 
     double process (double input, double rt60)
     {
-        if (rt60 != cachedLength)
+        if (! juce::exactlyEqual (rt60, cachedLength))
         {
             feedback = std::pow (0.001, travelSamples / (sampleRate * rt60));
             cachedLength = rt60;
@@ -198,7 +198,7 @@ public:
 
     void process (double input, double length, double& left, double& right)
     {
-        if (length != cachedLength)
+        if (! juce::exactlyEqual (length, cachedLength))
         {
             for (size_t i = 0; i < lines.size(); ++i)
             {

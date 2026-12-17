@@ -1477,9 +1477,14 @@ int main (int argc, char** argv)
         silence();
         setParam (vp, ParamIDs::voiceMode, (float) VoiceLegato);
         auto legato = run ({ { 0, on (57) }, { 30, on (69) } }, 34);
-        check (retrig.second > 0.05f && legato.second < 0.01f,
-               "legato overlap joins the held note's envelope position, mono retriggers (peak " + juce::String (legato.second, 3) + " vs " + juce::String (retrig.second, 3) + ")");
+        check (retrig.second < 0.01f && legato.second < 0.01f,
+               "overlapping notes don't retrigger in mono or legato (peak " + juce::String (retrig.second, 3) + " / " + juce::String (legato.second, 3) + ")");
         silence();
+        setParam (vp, ParamIDs::voiceMode, (float) VoiceMono);
+        auto monoSep = run ({ { 0, on (57) }, { 30, off (57) }, { 31, on (69) } }, 34);
+        check (monoSep.second > 0.05f, "mono: a note after release retriggers the envelopes (peak " + juce::String (monoSep.second, 3) + ")");
+        silence();
+        setParam (vp, ParamIDs::voiceMode, (float) VoiceLegato);
         auto fresh = run ({ { 0, on (57) }, { 30, off (57) }, { 31, on (69) } }, 34);
         check (fresh.second > 0.05f, "legato: a note after all keys were released starts normally (peak " + juce::String (fresh.second, 3) + ")");
         silence();

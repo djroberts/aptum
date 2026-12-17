@@ -101,7 +101,7 @@ juce::Point<float> EnvelopeDisplay::handlePos (int handle, const Geo& g) const
     }
 }
 
-int EnvelopeDisplay::hitTest (juce::Point<float> p) const
+int EnvelopeDisplay::handleAt (juce::Point<float> p) const
 {
     const auto geo = geometry();
     int best = -1;
@@ -116,7 +116,7 @@ int EnvelopeDisplay::hitTest (juce::Point<float> p) const
 
 void EnvelopeDisplay::mouseMove (const juce::MouseEvent& e)
 {
-    const int h = hitTest (e.position);
+    const int h = handleAt (e.position);
     if (h != hoverHandle)
     {
         hoverHandle = h;
@@ -128,7 +128,7 @@ void EnvelopeDisplay::mouseMove (const juce::MouseEvent& e)
 
 void EnvelopeDisplay::mouseDown (const juce::MouseEvent& e)
 {
-    dragHandle = hitTest (e.position);
+    dragHandle = handleAt (e.position);
     if (dragHandle < 0)
         return;
 

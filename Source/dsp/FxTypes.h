@@ -86,7 +86,7 @@ inline void buildCurveTable (const std::vector<CurvePoint>& pts, float smooth, s
     const int w = juce::roundToInt (smooth * (float) curveTableSize * 0.1f);
     if (w < 1) { table = raw; return; }
     const int last = curveTableSize - 1;
-    auto at = [&raw, last] (int i)
+    auto at = [&raw] (int i)
     {
         if (i < 0)    return 2.0f * raw[0] - raw[(size_t) -i];
         if (i > last) return 2.0f * raw[(size_t) last] - raw[(size_t) (2 * last - i)];

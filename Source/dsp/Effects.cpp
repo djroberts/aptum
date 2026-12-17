@@ -791,9 +791,9 @@ public:
         using namespace fxmap;
         const float smooth = s.p[0];
         const float floorDb = shaperFloorDb (s.p[1]);
-        bool changed = smooth != builtSmooth || s.curvePoints != builtPoints;
+        bool changed = ! juce::exactlyEqual (smooth, builtSmooth) || s.curvePoints != builtPoints;
         for (int i = 0; i < s.curvePoints && ! changed; ++i)
-            changed = s.curve[(size_t) i].x != built[(size_t) i].x || s.curve[(size_t) i].y != built[(size_t) i].y;
+            changed = ! juce::exactlyEqual (s.curve[(size_t) i].x, built[(size_t) i].x) || ! juce::exactlyEqual (s.curve[(size_t) i].y, built[(size_t) i].y);
         if (changed)
         {
             std::vector<CurvePoint> pts (s.curve.begin(), s.curve.begin() + s.curvePoints);

@@ -216,7 +216,7 @@ struct BlockInfo
 };
 
 /** Voice allocation (choice parameter order - append only, indices are saved in state).
-    Mono: one voice, overlapping notes glide and retrigger. Legato: polyphonic, but notes played while
+    Mono: one voice, overlapping notes glide without retriggering; separate notes retrigger. Legato: polyphonic, but notes played while
     others are held join their envelope / LFO position instead of retriggering. */
 enum VoiceMode : int { VoicePoly = 0, VoiceMono, VoiceLegato, NumVoiceModes };
 

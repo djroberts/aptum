@@ -236,7 +236,10 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
             lfoPhasePending = true;
             updateEnvelopes();
             for (auto& e : envs)
-                e.noteOn();   // attacks from the current level: no click
+            {
+                e.reset();    // every envelope restarts from zero, like a fresh note
+                e.noteOn();
+            }
         }
         return;
     }

@@ -57,10 +57,10 @@ public:
 
         if (voice != nullptr)
         {
-            // Sounding voice: glide on overlap (or always); Mono always retriggers the envelopes
-            // (Legato is the mode that joins the held note's envelope position)
+            // Sounding voice: glide on overlap (or always). Overlapping (legato-played) notes only change
+            // pitch; a new note after the previous was released restarts the envelopes from zero.
             const float from = (overlap || always) ? voice->getPitchNote() : -1.0f;
-            voice->prepareNextStart (true, true, from);
+            voice->prepareNextStart (true, ! overlap, from);
         }
         else
         {

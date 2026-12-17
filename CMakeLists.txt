@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 # Single source of truth for the plugin version. JUCE takes this into the
 # VST3/AU/CLAP bundle metadata. Bump it via the commit workflow in CLAUDE.md.
-project(Aptum VERSION 1.1.6 LANGUAGES C CXX)
+project(Aptum VERSION 1.1.7 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -79,8 +79,18 @@ target_include_directories(Aptum PRIVATE Source)
 target_compile_definitions(Aptum PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
+    JUCE_VST3_CAN_REPLACE_VST2=0)
+
+# Third-party (JUCE / VST3 SDK) deprecation noise on newest SDKs; not ours to fix
+# (a separate interface lib linked after juce_recommended_warning_flags so it wins on order)
+add_library(aptum_quiet INTERFACE)
+if(APPLE)
+    target_compile_options(aptum_quiet INTERFACE -Wno-deprecated-declarations)
+endif()
+
+if(APPLE AND TARGET Aptum_vst3_helper)
+    target_compile_options(Aptum_vst3_helper PRIVATE -Wno-deprecated-declarations)
+endif()
 
 target_link_libraries(Aptum
     PRIVATE
@@ -89,7 +99,8 @@ target_link_libraries(Aptum
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
-        juce::juce_recommended_warning_flags)
+        juce::juce_recommended_warning_flags
+        aptum_quiet)
 
 # ---------------------------------------------------------------------------
 # CLAP: JUCE has no native CLAP format, so the plugin is wrapped with

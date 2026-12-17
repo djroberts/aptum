@@ -118,7 +118,7 @@ void FxModeStrip::paint (juce::Graphics& g)
             g.fillPath (pill);
         }
         g.setColour (on ? juce::Colours::white : theme::textMuted);
-        g.setFont (theme::font (modeFontSize (modes, getWidth() - 4.0f), true));
+        g.setFont (theme::font (modeFontSize (modes, (float) getWidth() - 4.0f), true));
         g.drawText (modes[i], seg, juce::Justification::centred);
     }
 }
@@ -325,14 +325,14 @@ void FxCard::paint (juce::Graphics& g)
 
         auto segs = well.reduced (4.0f, 4.0f);
         const float w = segs.getWidth() / (float) numLeds;
-        const bool on = onButton.getToggleState();
+        const bool ledOn = onButton.getToggleState();
         for (int i = 0; i < numLeds; ++i)
         {
             const int idx = numLeds - 1 - i;   // leftmost = most reduction
             const float t = (float) idx / (float) (numLeds - 1);
             const auto col = t < 0.5f ? juce::Colour (0xff35c77a).interpolatedWith (juce::Colour (0xfff5b731), t * 2.0f)
                                       : juce::Colour (0xfff5b731).interpolatedWith (juce::Colour (0xffef4444), (t - 0.5f) * 2.0f);
-            const bool lit = on && shownReduction >= steps[idx];
+            const bool lit = ledOn && shownReduction >= steps[idx];
             auto seg = juce::Rectangle<float> (segs.getX() + w * (float) i, segs.getY(), w, segs.getHeight()).reduced (1.0f, 0.0f);
             g.setColour (lit ? col : col.withAlpha (0.16f));
             g.fillRoundedRectangle (seg, 2.0f);

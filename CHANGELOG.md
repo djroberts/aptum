@@ -3,6 +3,12 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [1.1.7] - 2026-12-17
+
+### Changed
+- Mono mode: overlapping (legato-played) notes now only glide in pitch without retriggering the envelopes; a note played after the previous one was released restarts all envelopes from zero.
+- Build: silenced third-party deprecation warnings on macOS, removed the JUCE splash-screen define, and fixed a few compiler warnings (float comparisons, shadowed names).
+
 ## [1.1.6] - 2026-12-17
 
 ### Fixed
