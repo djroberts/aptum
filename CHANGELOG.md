@@ -3,6 +3,11 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [1.1.5] - 2026-12-17
+
+### Changed
+- README: Download section now describes the macOS `.pkg` and Windows `.exe` installers (formats, install locations, unsigned-installer warnings) instead of loose plugin files.
+
 ## [1.1.4] - 2026-12-17
 
 ### Changed

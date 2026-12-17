@@ -16,25 +16,26 @@ Download the latest version from the releases page:
 
 **https://github.com/djroberts/aptum/releases/latest**
 
-Each release contains:
+Each release contains an installer per platform:
 
-| File | Platform | Install location |
-|------|----------|------------------|
-| `Aptum.vst3` | macOS, Windows | macOS: `~/Library/Audio/Plug-Ins/VST3/` · Windows: `C:\Program Files\Common Files\VST3\` |
-| `Aptum.component` | macOS | `~/Library/Audio/Plug-Ins/Components/` |
-| `Aptum.clap` | macOS, Windows | macOS: `~/Library/Audio/Plug-Ins/CLAP/` · Windows: `C:\Program Files\Common Files\CLAP\` |
+| File | Platform | Installs |
+|------|----------|----------|
+| `Aptum-macOS-Installer.pkg` | macOS (Apple Silicon + Intel) | VST3, AU, CLAP (selectable) to `/Library/Audio/Plug-Ins/{VST3,Components,CLAP}` |
+| `Aptum-Windows-Installer.exe` | Windows (64-bit) | VST3, CLAP (selectable) to `C:\Program Files\Common Files\{VST3,CLAP}` |
 
 > No release has been published yet. Until the first one is up, build it yourself (see below).
 
 ### macOS
 
-1. Download the release and copy the bundles to the folders above.
-2. If your host does not see the plugin, rescan plugins. Aptum is ad-hoc signed, so you may need to
-   allow it in System Settings → Privacy & Security the first time it runs.
+1. Open `Aptum-macOS-Installer.pkg` and pick the formats you want.
+2. The installer is not yet signed or notarized, so Gatekeeper will block it on first open:
+   right-click the `.pkg` → Open, or allow it in System Settings → Privacy & Security.
+3. Rescan plugins in your host.
 
 ### Windows
 
-1. Copy `Aptum.vst3` and/or `Aptum.clap` to the folders above.
+1. Run `Aptum-Windows-Installer.exe` and pick the formats you want. SmartScreen may warn because the
+   installer is unsigned: choose More info → Run anyway.
 2. Rescan plugins in your host.
 
 ## Factory patches
