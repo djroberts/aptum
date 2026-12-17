@@ -4,6 +4,11 @@ All notable changes to Aptum are recorded here. Versions follow [Semantic Versio
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
 ## [1.1.1] - 2026-12-17
+## [1.1.2] - 2026-12-17
+
+### Fixed
+- CI: macOS job now runs on `macos-15` (the `macos-14` runner config was rejected).
+
 
 ### Changed
 - README now shows a screenshot of the editor.
