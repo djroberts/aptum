@@ -179,12 +179,13 @@ silence when all waves are off) and the light theme. The optional argument write
 
 ## Continuous integration
 
-`.github/workflows/build.yml` builds on every push and pull request:
+Two independent workflows build on every push and pull request, each producing an installer:
 
-- **macOS** (VST3, AU, CLAP) as a universal build.
-- **Windows** (VST3, CLAP).
+- `.github/workflows/build-macos.yml`: universal `.pkg` installer (VST3, AU, CLAP, selectable).
+- `.github/workflows/build-windows.yml`: Inno Setup `.exe` installer (VST3, CLAP, selectable).
 
-Built bundles are uploaded as workflow artefacts.
+Installers are uploaded as workflow artefacts. Pushing a `v*` tag makes each workflow attach its own
+installer to the GitHub release as soon as it finishes (neither waits for the other).
 
 ## Versioning
 

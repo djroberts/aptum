@@ -1,0 +1,54 @@
+name: Build macOS
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    name: macOS installer (VST3, AU, CLAP)
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Installer
+        run: |
+          VERSION=$(sed -nE 's/^project\(Aptum VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          ART=build/Aptum_artefacts/Release
+          mkdir -p pkgs
+          pkgbuild --component "$ART/VST3/Aptum.vst3" --install-location /Library/Audio/Plug-Ins/VST3 \
+            --identifier com.gargoyle.aptum.vst3 --version "$VERSION" pkgs/Aptum-VST3.pkg
+          pkgbuild --component "$ART/AU/Aptum.component" --install-location /Library/Audio/Plug-Ins/Components \
+            --identifier com.gargoyle.aptum.au --version "$VERSION" pkgs/Aptum-AU.pkg
+          pkgbuild --component "$ART/CLAP/Aptum.clap" --install-location /Library/Audio/Plug-Ins/CLAP \
+            --identifier com.gargoyle.aptum.clap --version "$VERSION" pkgs/Aptum-CLAP.pkg
+          productbuild --distribution installer/distribution.xml --package-path pkgs Aptum-macOS-Installer.pkg
+
+      - name: Upload artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aptum-macOS
+          path: Aptum-macOS-Installer.pkg
+
+      - name: Publish to GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The Windows workflow may create the release first; ignore "already exists".
+          gh release create "${{ github.ref_name }}" --title "Aptum ${{ github.ref_name }}" --generate-notes || true
+          gh release upload "${{ github.ref_name }}" Aptum-macOS-Installer.pkg --clobber

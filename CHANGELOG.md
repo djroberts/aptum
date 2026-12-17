@@ -3,6 +3,13 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [1.1.4] - 2026-12-17
+
+### Changed
+- CI: macOS and Windows now build in two independent workflows (`build-macos.yml`, `build-windows.yml`) instead of one.
+- CI: both produce installers instead of zips: a macOS `.pkg` (VST3 / AU / CLAP, selectable) and a Windows Inno Setup `.exe` (VST3 / CLAP, selectable).
+- CI: on a `v*` tag each workflow attaches its own installer to the GitHub release as soon as it finishes; neither waits for the other.
+
 ## [1.1.3] - 2026-12-17
 
 ### Added
