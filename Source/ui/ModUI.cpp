@@ -146,22 +146,87 @@ void WireOverlay::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-PillToggle::PillToggle (const juce::String& text, juce::Colour c)
-    : juce::Button (text), accent (c)
+PolarityToggle::PolarityToggle() : juce::Button ("bipolar"), accent (theme::textMuted)
 {
     setClickingTogglesState (true);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
-void PillToggle::paintButton (juce::Graphics& g, bool highlighted, bool)
+void PolarityToggle::paintButton (juce::Graphics& g, bool highlighted, bool down)
 {
-    auto b = getLocalBounds().toFloat().reduced (1.0f);
+    auto b = getLocalBounds().toFloat().reduced (1.0f, 2.0f);
     const bool on = getToggleState();
-    g.setColour (on ? accent : (highlighted ? theme::panelBorder : theme::track));
-    g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
-    g.setColour (on ? juce::Colours::white : theme::textMuted);
-    g.setFont (theme::font (12.0f, true));
-    g.drawText (getButtonText(), b, juce::Justification::centred);
+
+    if (on)
+    {
+        g.setColour (accent.withAlpha (down ? 0.24f : highlighted ? 0.18f : 0.12f));
+        g.fillRoundedRectangle (b, 6.0f);
+        g.setColour (accent.withAlpha (0.35f));
+        g.drawRoundedRectangle (b.reduced (0.5f), 6.0f, 1.0f);
+    }
+    else if (highlighted || down)
+    {
+        g.setColour (theme::track);
+        g.fillRoundedRectangle (b, 6.0f);
+    }
+
+    // Icon: a short axis with a tick at the knob position and arrows in the swing direction(s).
+    //   unipolar  |-->      bipolar  <--|-->
+    const auto icon = b.withSizeKeepingCentre (16.0f, 8.0f);
+    const float y = icon.getCentreY(), l = icon.getX(), r = icon.getRight();
+    const float zero = on ? icon.getCentreX() : l;
+    const float head = 3.0f;
+
+    juce::Path p;
+    p.startNewSubPath (on ? l : zero, y);
+    p.lineTo (r, y);
+    p.startNewSubPath (r - head, y - head);  p.lineTo (r, y);  p.lineTo (r - head, y + head);
+    if (on)
+    {
+        p.startNewSubPath (l + head, y - head);  p.lineTo (l, y);  p.lineTo (l + head, y + head);
+    }
+    p.startNewSubPath (zero, icon.getY());
+    p.lineTo (zero, icon.getBottom());
+
+    g.setColour (on ? accent : (highlighted ? theme::textStrong.withAlpha (0.7f) : theme::textMuted));
+    g.strokePath (p, { 1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+}
+
+//==============================================================================
+SlotCheckBox::SlotCheckBox() : juce::Button ("on"), accent (theme::textMuted)
+{
+    setClickingTogglesState (true);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void SlotCheckBox::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    auto box = getLocalBounds().toFloat().withSizeKeepingCentre (15.0f, 15.0f);
+    if (down)
+        box = box.reduced (0.5f);
+    const bool on = getToggleState();
+    const float radius = 4.0f;
+
+    if (on)
+    {
+        g.setColour (highlighted ? accent.brighter (0.1f) : accent);
+        g.fillRoundedRectangle (box, radius);
+
+        const auto c = box.reduced (3.5f, 4.0f);
+        juce::Path tick;
+        tick.startNewSubPath (c.getX(), c.getCentreY() + 0.5f);
+        tick.lineTo (c.getX() + c.getWidth() * 0.38f, c.getBottom());
+        tick.lineTo (c.getRight(), c.getY());
+        g.setColour (juce::Colours::white);
+        g.strokePath (tick, { 1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+    }
+    else
+    {
+        g.setColour (juce::Colours::white);
+        g.fillRoundedRectangle (box, radius);
+        g.setColour (highlighted ? accent : theme::panelBorder.darker (0.15f));
+        g.drawRoundedRectangle (box.reduced (0.7f), radius, 1.4f);
+    }
 }
 
 //==============================================================================
@@ -189,6 +254,20 @@ void BipolarBar::paint (juce::Graphics& g)
     const float x = mid + value * b.getWidth() * 0.5f;
     const auto fill = juce::Rectangle<float>::leftTopRightBottom (juce::jmin (mid, x), b.getY(), juce::jmax (mid, x), b.getBottom());
     const bool positive = x >= mid;
+
+    // Bipolar: the source also swings the other way - show that half as a ghost
+    if (mirrored && fill.getWidth() > 0.0f)
+    {
+        const auto ghost = fill.withX (2.0f * mid - fill.getRight());
+        const float r = juce::jmin (radius, ghost.getWidth());
+        juce::Path ghostShape;
+        ghostShape.addRoundedRectangle (ghost.getX(), ghost.getY(), ghost.getWidth(), ghost.getHeight(), r, r,
+                                        positive, ! positive, positive, ! positive);
+        juce::Graphics::ScopedSaveState s (g);
+        g.reduceClipRegion (trackShape);
+        g.setColour (accent.withAlpha (0.28f));
+        g.fillPath (ghostShape);
+    }
 
     if (fill.getWidth() > 0.0f)
     {
@@ -289,7 +368,7 @@ ModRow::ModRow (juce::AudioProcessorValueTreeState& s, int index)
           updateLook();
       }),
       amount (*s.getParameter (ParamIDs::modID (index, "amt")), theme::textMuted),
-      bipolar (juce::String::fromUTF8 ("\xc2\xb1"), theme::textMuted)
+      bipolar()
 {
     // Sources
     const auto sources = modSourceNames();
@@ -297,34 +376,37 @@ ModRow::ModRow (juce::AudioProcessorValueTreeState& s, int index)
         sourceBox.addItem (i == 0 ? juce::String::fromUTF8 ("\xe2\x80\x94") : sources[i], i + 1);
     sourceBox.onChange = [this] { sourceAttachment.setValueAsCompleteGesture ((float) (sourceBox.getSelectedId() - 1)); };
 
-    // Destinations, grouped into sub-menus per section
+    // Destinations, grouped into sub-menus per section (in order of first appearance: the list is
+    // append-only, so later additions to a section still land in that section's menu)
     auto* root = destBox.getRootMenu();
     root->addItem (1, juce::String::fromUTF8 ("\xe2\x80\x94"));
     const auto& dests = modDestinations();
-    juce::String group;
-    juce::PopupMenu sub;
-    for (size_t d = 0; d <= dests.size(); ++d)
+    juce::StringArray groups;
+    std::vector<juce::PopupMenu> subs;
+    for (size_t d = 0; d < dests.size(); ++d)
     {
-        if (d == dests.size() || dests[d].group != group)
+        int g = groups.indexOf (dests[d].group);
+        if (g < 0)
         {
-            if (group.isNotEmpty())
-                root->addSubMenu (group, sub);
-            if (d == dests.size())
-                break;
-            group = dests[d].group;
-            sub = {};
+            g = groups.size();
+            groups.add (dests[d].group);
+            subs.emplace_back();
         }
-        sub.addItem ((int) d + 2, dests[d].fullName());
+        subs[(size_t) g].addItem ((int) d + 2, dests[d].fullName());
     }
+    for (int g = 0; g < groups.size(); ++g)
+        root->addSubMenu (groups[g], subs[(size_t) g]);
     destBox.onChange = [this] { destAttachment.setValueAsCompleteGesture ((float) (destBox.getSelectedId() - 1)); };
 
     sourceBox.setTooltip ("Modulation source");
     destBox.setTooltip ("Destination (or drag a source title onto a knob)");
-    bipolar.setTooltip ("Bipolar: the source swings both ways around the knob position");
+    enabled.setTooltip ("Slot " + juce::String (index + 1) + ": switch this route on or off");
+    enabled.onStateChange = [this] { if (enabled.getToggleState() != isOn) updateLook(); };
+    bipolar.onStateChange = [this] { if (bipolar.getToggleState() != isBipolar) updateLook(); };
     clear.setTooltip ("Clear this slot");
     clear.onClick = [this]
     {
-        for (const char* key : { "src", "dst", "amt", "bipolar" })
+        for (const char* key : { "src", "dst", "amt", "bipolar", "on" })
         {
             auto* p = state.getParameter (ParamIDs::modID (slot, key));
             p->beginChangeGesture();
@@ -333,19 +415,28 @@ ModRow::ModRow (juce::AudioProcessorValueTreeState& s, int index)
         }
     };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &sourceBox, &destBox, &amount, &bipolar, &clear })
+    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &sourceBox, &destBox, &amount, &bipolar, &clear })
         addAndMakeVisible (c);
 
+    enabledAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, ParamIDs::modID (index, "on"), enabled);
     bipolarAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, ParamIDs::modID (index, "bipolar"), bipolar);
     sourceAttachment.sendInitialUpdate();
     destAttachment.sendInitialUpdate();
+    updateLook();
 }
 
 void ModRow::updateLook()
 {
+    isOn = enabled.getToggleState();
+    isBipolar = bipolar.getToggleState();
+
     const auto c = modSourceColour (source);
+    enabled.setAccent (source != SrcNone ? c : theme::textMuted);
     amount.setAccent (c);
+    amount.setMirrored (isBipolar);
     bipolar.setAccent (c);
+    bipolar.setTooltip (isBipolar ? "Bipolar: the source swings both ways around the knob position (click for one way)"
+                                  : "Unipolar: the source swings one way from the knob position (click for both ways)");
     sourceBox.setColour (juce::ComboBox::focusedOutlineColourId, c);
     destBox.setColour (juce::ComboBox::focusedOutlineColourId, c);
 
@@ -353,9 +444,13 @@ void ModRow::updateLook()
     sourceBox.setColour (juce::ComboBox::textColourId, source != SrcNone ? theme::textStrong : theme::textMuted);
     destBox.setColour (juce::ComboBox::textColourId, dest > 0 ? theme::textStrong : theme::textMuted);
 
-    const float alpha = isUsed() ? 1.0f : 0.45f;
+    // Unused slots and switched-off routes fade back
+    const float alpha = ! isUsed() ? 0.45f : (isOn ? 1.0f : 0.5f);
     amount.setAlpha (alpha);
     bipolar.setAlpha (alpha);
+    enabled.setAlpha (isUsed() ? 1.0f : 0.45f);
+    for (auto* box : { &sourceBox, &destBox })
+        box->setAlpha (isUsed() && ! isOn ? 0.6f : 1.0f);
     clear.setVisible (isUsed());
     repaint();
 }
@@ -366,22 +461,11 @@ void ModRow::paint (juce::Graphics& g)
     const auto c = modSourceColour (source);
     const bool used = isUsed();
 
-    if (used)
+    if (used && isOn)
     {
         g.setColour (c.withAlpha (0.07f));
         g.fillRoundedRectangle (b.reduced (0.0f, 1.0f), 8.0f);
     }
-
-    // Slot number in a small badge: filled with the source colour when active
-    auto badge = b.removeFromLeft (24.0f).withSizeKeepingCentre (18.0f, 18.0f);
-    if (used)
-    {
-        g.setColour (c);
-        g.fillRoundedRectangle (badge, 5.0f);
-    }
-    g.setColour (used ? juce::Colours::white : theme::textMuted);
-    g.setFont (theme::font (10.5f, true));
-    g.drawText (juce::String (slot + 1), badge, juce::Justification::centred);
 
     // Arrow between source and destination: a thin chevron, tinted when the slot is routed
     auto a = arrowArea.toFloat().withSizeKeepingCentre (6.0f, 10.0f);
@@ -389,17 +473,17 @@ void ModRow::paint (juce::Graphics& g)
     arrow.startNewSubPath (a.getX(), a.getY());
     arrow.lineTo (a.getRight(), a.getCentreY());
     arrow.lineTo (a.getX(), a.getBottom());
-    g.setColour (source != SrcNone && dest > 0 ? c : theme::textMuted.withAlpha (0.6f));
+    g.setColour (source != SrcNone && dest > 0 && isOn ? c : theme::textMuted.withAlpha (0.6f));
     g.strokePath (arrow, { 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
 }
 
 void ModRow::resized()
 {
     auto b = getLocalBounds().reduced (0, 2);
-    b.removeFromLeft (24);   // slot number
+    enabled.setBounds (b.removeFromLeft (24));
     clear.setBounds (b.removeFromRight (24).withSizeKeepingCentre (20, 20));
     b.removeFromRight (4);
-    bipolar.setBounds (b.removeFromRight (32).reduced (0, 1));
+    bipolar.setBounds (b.removeFromRight (34));
     b.removeFromRight (6);
     amount.setBounds (b.removeFromRight (juce::jmin (130, b.getWidth() / 3)));
     b.removeFromRight (8);

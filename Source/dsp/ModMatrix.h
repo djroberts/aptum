@@ -19,7 +19,8 @@ enum class DestField
     GlobalPitch, VoiceLevel,
     NoiseLevel, NoiseTone, NoisePan, NoiseKey, NoiseRate,
     EnvAttack, EnvDecay, EnvSustain, EnvRelease, EnvAttackCurve, EnvDecayCurve, EnvReleaseCurve, EnvVolume,
-    LfoRate, LfoPhase, LfoDelay, LfoFade, LfoSmooth, LfoVolume
+    LfoRate, LfoPhase, LfoDelay, LfoFade, LfoSmooth, LfoVolume,
+    OscXMod, OscSweep
 };
 
 /** A modulation destination. Real ones mirror a parameter (modulation moves the knob
@@ -33,6 +34,8 @@ struct ModDest
     int index = 0;                     // osc / sub / filter number
     int wave = 0;                      // waveform for OscWaveLevel / OscWavePhase
     float virtualMin = 0.0f, virtualMax = 1.0f;   // plain range of virtual destinations
+    bool  overshoot = false;           // virtual: modulation may run up to one full range past the centre
+                                       // either way (100 % amount = the whole range span, not clamped at its ends)
     int env = -1;                      // envelope this knob belongs to, -1 = none
     int lfo = -1;                      // LFO this knob belongs to, -1 = none
 
@@ -55,7 +58,7 @@ bool isSelfModulation (int source, const ModDest&) noexcept;
 /** Extra per-voice results that aren't plain settings fields. */
 struct VoiceModExtras
 {
-    std::array<float, numOscs> pitchSemis {};
+    std::array<float, numOscs> pitchSemis {};      // Osc Pitch + Osc Pitch Sweep (summed)
     float globalPitch = 0.0f;
     float voiceLevel = 1.0f;
     std::array<float, numFilters> cutoffOct {};   // octaves on top of the (smoothed) knob cutoff
@@ -79,8 +82,30 @@ struct ModContext
             for (auto& a : lfo) a = -1.0f;
         for (auto& env : uiVoiceEnvPos)
             for (auto& a : env) a = -1.0f;
-        for (auto& env : uiVoiceEnvLevel)
-            for (auto& a : env) a = 0.0f;
+        for (auto& a : uiVoiceSerial) a = 0u;
+    }
+
+    /** UI thread: which voices are among the `count` most recently started of those with
+        pos >= 0 (displays only draw the last few notes, more just becomes clutter). */
+    std::array<bool, 16> newestVoices (const std::array<float, 16>& pos, int count) const
+    {
+        std::array<bool, maxUiVoices> keep {};
+        std::array<uint32_t, maxUiVoices> serials {};
+        for (size_t v = 0; v < serials.size(); ++v)
+            serials[v] = uiVoiceSerial[v].load (std::memory_order_relaxed);
+
+        for (int n = 0; n < count; ++n)
+        {
+            int best = -1;
+            for (size_t v = 0; v < pos.size(); ++v)
+                if (pos[v] >= 0.0f && ! keep[v]
+                    && (best < 0 || (int32_t) (serials[v] - serials[(size_t) best]) > 0))   // wrap-safe newer
+                    best = (int) v;
+            if (best < 0)
+                break;
+            keep[(size_t) best] = true;
+        }
+        return keep;
     }
 
     std::vector<juce::NormalisableRange<float>> ranges;   // per destination
@@ -96,8 +121,13 @@ struct ModContext
     std::array<std::array<std::atomic<float>, maxUiVoices>, numLfos> uiVoiceLfoPhase;
 
     // Display: every voice's envelope position. pos = stage + progress (0..1 attack, 1..2 decay,
-    // 2 = sustain, 3..4 release; -1 = voice idle / envelope done), level = current output 0..1
-    std::array<std::array<std::atomic<float>, maxUiVoices>, numEnvs> uiVoiceEnvPos, uiVoiceEnvLevel;
+    // 2 = sustain, 3..4 release; -1 = voice idle / envelope done)
+    std::array<std::array<std::atomic<float>, maxUiVoices>, numEnvs> uiVoiceEnvPos;
+
+    // Display: every voice's note-on serial (higher = more recently started)
+    std::array<std::atomic<uint32_t>, maxUiVoices> uiVoiceSerial;
+    static_assert (maxUiVoices == 16, "newestVoices() is declared with 16 voices");
+    static constexpr int maxDrawnVoices = 3;   // LFO / envelope displays: dots for the last 3 notes
 
     uint32_t noteSerial = 0;     // audio thread only: increments per note-on
 };

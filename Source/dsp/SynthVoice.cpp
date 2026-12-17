@@ -40,6 +40,13 @@ void SynthVoice::prepare (double newSampleRate, int maxBlockSize, const AnalogBa
     updateEnvelopes();
 }
 
+void SynthVoice::resetLink() noexcept
+{
+    for (auto& chain : linkDecimators)
+        for (auto& d : chain)
+            d.reset();
+}
+
 float SynthVoice::advanceDrift (int numSamples) noexcept
 {
     const double dt = numSamples / sampleRate;
@@ -137,7 +144,7 @@ const SynthSettings& SynthVoice::computeModulation (int envIndex, int blockIndex
     {
         if (ctx == nullptr)
             break;
-        if (r.source == SrcNone || r.dest < 0 || r.dest >= (int) offsets.size() || r.amount == 0.0f)
+        if (! r.enabled || r.source == SrcNone || r.dest < 0 || r.dest >= (int) offsets.size() || r.amount == 0.0f)
             continue;
         if (isSelfModulation (r.source, dests[(size_t) r.dest]))
             continue;
@@ -160,8 +167,16 @@ const SynthSettings& SynthVoice::computeModulation (int envIndex, int blockIndex
         for (int d : touched)
         {
             const auto i = (size_t) d;
+            const auto& dest = dests[i];
+            if (dest.overshoot)
+            {
+                // Linear past the range ends (NormalisableRange would clamp)
+                const float norm = juce::jlimit (-0.5f, 1.5f, ctx->baseNorm[i] + offsets[i]);
+                applyModDest (dest, dest.virtualMin + norm * (dest.virtualMax - dest.virtualMin), ctx->basePlain[i], modded, extras);
+                continue;
+            }
             const float norm = juce::jlimit (0.0f, 1.0f, ctx->baseNorm[i] + offsets[i]);
-            applyModDest (dests[i], ctx->ranges[i].convertFrom0to1 (norm), ctx->basePlain[i], modded, extras);
+            applyModDest (dest, ctx->ranges[i].convertFrom0to1 (norm), ctx->basePlain[i], modded, extras);
         }
         out = &modded;
     }
@@ -192,7 +207,7 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
     const float glideSeconds = settings.voicing.glideSeconds;
     pitchNote = (double) midiNote;
     glideSamples = 0;
-    if (req.glideFrom >= 0.0f && glideSeconds > 0.0f && std::abs (req.glideFrom - midiNote) > 1.0e-3f)
+    if (req.glideFrom >= 0.0f && glideSeconds > 0.0f && std::abs (req.glideFrom - (float) midiNote) > 1.0e-3f)
     {
         pitchNote    = req.glideFrom;
         glideSamples = juce::jmax (1, (int) (glideSeconds * sampleRate));
@@ -244,6 +259,8 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
     oscs[0].noteOn (start.osc[0], start.subs);
     for (size_t i = 1; i < (size_t) numOscs; ++i)
         oscs[i].noteOn (start.osc[i], noSubs);
+    linkOversampled = linkUsed (start);
+    resetLink();
     noise.reset();
 
     // Fresh voice: filters start empty and jump straight to the current knob values
@@ -372,6 +389,7 @@ void SynthVoice::publishDisplay() noexcept
     if (voiceIndex < ModContext::maxUiVoices)
     {
         const bool active = isVoiceActive();
+        ctx->uiVoiceSerial[(size_t) voiceIndex].store (serial, std::memory_order_relaxed);
         for (size_t l = 0; l < (size_t) numLfos; ++l)
         {
             float p = -1.0f;
@@ -400,7 +418,6 @@ void SynthVoice::publishDisplay() noexcept
                     default: break;
                 }
             }
-            ctx->uiVoiceEnvLevel[e][(size_t) voiceIndex].store (env.getLevel(), std::memory_order_relaxed);
             ctx->uiVoiceEnvPos[e][(size_t) voiceIndex].store (pos, std::memory_order_relaxed);
         }
     }
@@ -485,20 +502,70 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& output, int startSam
 
             advanceGlide (n);
 
+            if (! linkOversampled && linkUsed (cur))
+            {
+                linkOversampled = true;
+                resetLink();
+            }
+
+            std::array<double, numOscs> oscHz {};
             for (size_t i = 0; i < (size_t) numOscs; ++i)
             {
                 const auto& o = cur.osc[i];
                 const double semis = pitchNote - 69.0 + o.pitchSemis + extras.pitchSemis[i] + extras.globalPitch
                                    + bendSemis + o.drift * driftUnit;
                 const double hz = 440.0 * std::pow (2.0, semis / 12.0);
+                oscHz[i] = hz;
 
                 if (i == 0)
                     oscs[0].render (o, cur.subs, hz, busL (o.output), busR (o.output), n, envFor (o.ampEnv),
                                     { envFor (cur.subs[0].ampEnv), envFor (cur.subs[1].ampEnv) },
                                     { busL (cur.subs[0].output), busL (cur.subs[1].output) },
                                     { busR (cur.subs[0].output), busR (cur.subs[1].output) });
-                else
+                else if (! linkOversampled)
                     oscs[i].render (o, noSubs, hz, busL (o.output), busR (o.output), n, envFor (o.ampEnv));
+            }
+
+            if (linkOversampled)
+            {
+                // Osc 3 (master) then Osc 2 (slave) at linkOversample x, decimated, then their amp envelopes
+                const int n2 = n * linkOversample;
+                for (auto& ch : linkScratch)
+                    std::fill_n (ch.data(), n2, 0.0f);
+
+                oscs[2].renderLinked (cur.osc[2], oscHz[2], linkOversample, linkScratch[2].data(), linkScratch[3].data(), n2,
+                                      &linkBuffer, nullptr, false, 0.0f);
+                oscs[1].renderLinked (cur.osc[1], oscHz[1], linkOversample, linkScratch[0].data(), linkScratch[1].data(), n2,
+                                      nullptr, &linkBuffer, cur.link.sync, cur.link.xmod);
+
+                for (size_t k = 0; k < 2; ++k)
+                {
+                    const auto& o = cur.osc[1 + k];
+                    const float* env = envFor (o.ampEnv);
+                    float* dl = busL (o.output);
+                    float* dr = busR (o.output);
+                    // Decimate in place, one octave per stage (8x -> 4x -> 2x -> 1x)
+                    for (size_t c = 0; c < 2; ++c)
+                    {
+                        auto& chain = linkDecimators[2 * k + c];
+                        float* buf = linkScratch[2 * k + c].data();
+                        int len = n2;
+                        for (auto& stage : chain)
+                        {
+                            len /= 2;
+                            for (int j = 0; j < len; ++j)
+                                buf[j] = (float) stage.down (buf[2 * j], buf[2 * j + 1]);
+                        }
+                    }
+
+                    const float* sl = linkScratch[2 * k].data();
+                    const float* sr = linkScratch[2 * k + 1].data();
+                    for (int j = 0; j < n; ++j)
+                    {
+                        dl[j] += env[j] * sl[j];
+                        dr[j] += env[j] * sr[j];
+                    }
+                }
             }
 
             if (cur.noise.on)

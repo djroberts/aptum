@@ -99,6 +99,25 @@ enum FilterType : int
     FilterLp12, FilterLp18, FilterLp24,
     FilterBp12, FilterBp18, FilterBp24,
     FilterHp12, FilterHp18, FilterHp24,
+    FilterJp4Lp,        // Jupiter-4 OTA 4-pole ladder, gritty, screams into self-oscillation
+    FilterJp6Lp,        // Jupiter-6: two resonant 2-pole SVF sections (IR3109), LP+LP
+    FilterJp6Bp,        //   LP section into HP section
+    FilterJp6Hp,        //   HP+HP
+    FilterJp8Lp12,      // Jupiter-8 IR3109 ladder, output from pole 2 (feedback still from pole 4)
+    FilterJp8Lp24,      // Jupiter-8 IR3109 ladder, output from pole 4; resonance stops short of oscillation
+    FilterSemLp,        // Oberheim SEM: 2-pole OTA state-variable, resonance = less damping (never oscillates)
+    FilterSemBp,
+    FilterSemNotch,     //   LP + HP (the mode knob's centre)
+    FilterSemHp,
+    FilterMs20Lp,       // Korg MS-20 (Korg35): 2-pole Sallen-Key, diode-clipped feedback, screams into oscillation
+    FilterMs20Hp,       //   the matching high-pass (same loop, mirrored one-poles)
+    FilterMoogLp24,     // Moog transistor ladder, Newton-solved ZDF, self-oscillates at full resonance
+    FilterMoogLp12,     //   output from pole 2 (feedback still from pole 4)
+    FilterMoogBp,       //   pole mix: 2-pole HP x 2-pole LP
+    FilterMoogHp,       //   pole mix: 4-pole HP
+    FilterSteinerLp,    // Steiner-Parker Synthacon: 12 dB diode-bridge multimode, diode-clipped feedback, screams
+    FilterSteinerBp,    //   same core, band-pass node
+    FilterSteinerHp,    //   same core, high-pass node
     NumFilterTypes
 };
 
@@ -163,6 +182,7 @@ struct ModRoute
     int   dest    = -1;          // index into modDestinations(), -1 = none
     float amount  = 0.0f;        // -1..1 = -/+100 % of the destination knob's range
     bool  bipolar = false;       // source swings -1..1 (true) or 0..1 (false)
+    bool  enabled = true;        // slot switched on in the matrix
 };
 
 /** Per-block info from the host / processor that voices need. */
@@ -188,9 +208,19 @@ struct VoicingSettings
     bool  glideAlways  = false;   // glide from the previous note even when notes don't overlap
 };
 
+/** Osc 3 -> Osc 2 link (Jupiter-8 style). Osc 3's base clock is the master: it hard-syncs every
+    Osc 2 unison voice, and its waveform (pre level / envelope) drives Osc 2's pitch exponentially,
+    like the Jupiter-8's VCO-2 -> VCO-1 cross mod. While linked, Osc 2 and 3 run 8x oversampled. */
+struct OscLinkSettings
+{
+    bool  sync = false;
+    float xmod = 0.0f;   // 0..1 cross-mod depth
+};
+
 struct SynthSettings
 {
     std::array<Osc1Settings, numOscs> osc;
+    OscLinkSettings link;
     std::array<SubSettings, numSubs> subs;   // locked to osc[0]
     NoiseSettings noise;
     VoicingSettings voicing;

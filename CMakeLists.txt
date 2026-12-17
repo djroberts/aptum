@@ -49,10 +49,13 @@ target_sources(Aptum PRIVATE
     Source/dsp/WavetableBank.cpp
     Source/dsp/AnalogBank.cpp
     Source/dsp/Osc1.cpp
+    Source/dsp/MinBlep.cpp
     Source/dsp/SynthVoice.cpp
     Source/dsp/Filter.cpp
     Source/dsp/Lfo.cpp
     Source/dsp/ModMatrix.cpp
+    Source/dsp/Arpeggiator.cpp
+    Source/dsp/Effects.cpp
     Source/ui/AptumLookAndFeel.cpp
     Source/ui/Knob.cpp
     Source/ui/WaveCard.cpp
@@ -64,7 +67,9 @@ target_sources(Aptum PRIVATE
     Source/ui/OscPanel.cpp
     Source/ui/FilterCard.cpp
     Source/ui/LfoPanel.cpp
-    Source/ui/ModUI.cpp)
+    Source/ui/ModUI.cpp
+    Source/ui/ArpPanel.cpp
+    Source/ui/FxPanel.cpp)
 
 target_include_directories(Aptum PRIVATE Source)
 

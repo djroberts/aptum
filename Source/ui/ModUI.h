@@ -57,11 +57,25 @@ private:
 };
 
 //==============================================================================
-/** Small pill toggle bound to a bool parameter (e.g. matrix "bipolar"). */
-class PillToggle final : public juce::Button
+/** Polarity switch for a matrix slot: a small icon showing a one-way (unipolar)
+    or both-ways (bipolar) swing around the knob position. */
+class PolarityToggle final : public juce::Button
 {
 public:
-    PillToggle (const juce::String& text, juce::Colour accent);
+    PolarityToggle();
+    void setAccent (juce::Colour c) { accent = c; repaint(); }
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+
+private:
+    juce::Colour accent;
+};
+
+//==============================================================================
+/** Checkbox that switches a matrix slot on or off. */
+class SlotCheckBox final : public juce::Button
+{
+public:
+    SlotCheckBox();
     void setAccent (juce::Colour c) { accent = c; repaint(); }
     void paintButton (juce::Graphics&, bool highlighted, bool down) override;
 
@@ -77,6 +91,8 @@ public:
     BipolarBar (juce::RangedAudioParameter& param, juce::Colour accent);
 
     void setAccent (juce::Colour c) { accent = c; repaint(); }
+    /** Bipolar slots: also show the mirrored (negative) half of the swing. */
+    void setMirrored (bool m) { if (m != mirrored) { mirrored = m; repaint(); } }
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -90,6 +106,7 @@ public:
 private:
     juce::Colour accent;
     float value = 0.0f, dragStart = 0.0f;
+    bool mirrored = false;
     juce::ParameterAttachment attachment;
 };
 
@@ -103,7 +120,7 @@ public:
 };
 
 //==============================================================================
-/** One matrix slot: source -> destination, amount, bipolar, clear. */
+/** One matrix slot: on/off, source -> destination, amount, bipolar, clear. */
 class ModRow final : public juce::Component
 {
 public:
@@ -124,11 +141,14 @@ private:
     juce::AudioProcessorValueTreeState& state;
     int slot;
     int source = SrcNone, dest = 0;
+    bool isOn = true, isBipolar = false;
 
+    SlotCheckBox enabled;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> enabledAttachment;
     juce::ComboBox sourceBox, destBox;
     juce::ParameterAttachment sourceAttachment, destAttachment;
     BipolarBar amount;
-    PillToggle bipolar;
+    PolarityToggle bipolar;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bipolarAttachment;
     CrossButton clear;
     juce::Rectangle<int> arrowArea;

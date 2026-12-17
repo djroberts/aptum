@@ -10,9 +10,11 @@
 #include "dsp/Osc1.h"
 #include "dsp/AnalogBank.h"
 #include "dsp/Filter.h"
+#include "dsp/Halfband.h"
 #include "dsp/Lfo.h"
 #include "dsp/Noise.h"
 #include "dsp/ModMatrix.h"
+#include "dsp/Arpeggiator.h"
 #include "PluginEditor.h"
 
 using namespace aptum;
@@ -67,6 +69,121 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     const auto& bank = WavetableBank::instance();
     using Shape = WavetableBank::Shape;
+
+    std::cout << "Arpeggiator" << std::endl;
+    {
+        // 120 BPM at 48 kHz: a 1/16 step = 0.125 s = 6000 samples
+        struct Ev { int sample; int note; bool on; int vel; };
+        auto run = [] (ArpSettings s, std::vector<int> chord, int blocks, bool releaseAfterFirst = false)
+        {
+            Arpeggiator arp;
+            arp.prepare (48000.0);
+            std::vector<Ev> evs;
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == 0)
+                    for (int n : chord) midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 90), 0);
+                if (b == 1 && releaseAfterFirst)
+                    for (int n : chord) midi.addEvent (juce::MidiMessage::noteOff (1, n), 0);
+                arp.process (midi, 512, s, 120.0, false, 0.0);
+                for (const auto meta : midi)
+                {
+                    const auto m = meta.getMessage();
+                    if (m.isNoteOnOrOff())
+                        evs.push_back ({ b * 512 + meta.samplePosition, m.getNoteNumber(), m.isNoteOn(), m.getVelocity() });
+                }
+            }
+            return evs;
+        };
+        auto ons = [] (const std::vector<Ev>& evs, size_t max = 99)
+        {
+            std::vector<int> notes;
+            for (const auto& e : evs) if (e.on && notes.size() < max) notes.push_back (e.note);
+            return notes;
+        };
+
+        ArpSettings s;
+        s.on = true;
+        const int blocks = 6000 * 9 / 512;   // ~9 steps
+
+        s.mode = ArpUp;
+        auto up = run (s, { 64, 60, 67 }, blocks);
+        check (ons (up, 6) == std::vector<int> { 60, 64, 67, 60, 64, 67 }, "up plays the chord low to high, repeating");
+        std::vector<int> onTimes;
+        for (const auto& e : up) if (e.on) onTimes.push_back (e.sample);
+        check (onTimes.size() >= 3 && onTimes[0] == 0 && std::abs (onTimes[1] - 6000) <= 1 && std::abs (onTimes[2] - 12000) <= 1,
+               "first step plays at once, then every 1/16 at 120 BPM");
+        int firstOff = -1;
+        for (const auto& e : up) if (! e.on) { firstOff = e.sample; break; }
+        check (std::abs (firstOff - 3000) <= 1, "50 % gate releases half way through the step");
+
+        s.mode = ArpDown;
+        check (ons (run (s, { 60, 64, 67 }, blocks), 4) == std::vector<int> { 67, 64, 60, 67 }, "down");
+        s.mode = ArpUpDown;
+        check (ons (run (s, { 60, 64, 67 }, blocks), 6) == std::vector<int> { 60, 64, 67, 64, 60, 64 }, "up / down plays the ends once");
+        s.mode = ArpAsPlayed;
+        check (ons (run (s, { 64, 60, 67 }, blocks), 3) == std::vector<int> { 64, 60, 67 }, "as played keeps the key order");
+        s.mode = ArpConverge;
+        check (ons (run (s, { 60, 62, 64, 65 }, blocks), 4) == std::vector<int> { 60, 65, 62, 64 }, "converge plays outside in");
+
+        s.mode = ArpUp; s.octaves = 2;
+        check (ons (run (s, { 60, 64 }, blocks), 5) == std::vector<int> { 60, 64, 72, 76, 60 }, "two octaves climb an octave up");
+        s.octaves = 1; s.repeats = 2;
+        check (ons (run (s, { 60, 64 }, blocks), 4) == std::vector<int> { 60, 60, 64, 64 }, "repeats play each note twice");
+        s.repeats = 1;
+
+        s.mode = ArpChord;
+        auto chord = run (s, { 60, 64, 67 }, 4);
+        check (ons (chord).size() == 3 && chord.front().sample == 0, "chord mode plays all keys together");
+        s.mode = ArpUp;
+
+        auto released = run (s, { 60, 64 }, blocks, true);
+        check (ons (released).size() == 1, "releasing the keys stops the arp");
+        s.latch = true;
+        check (ons (run (s, { 60, 64 }, blocks, true)).size() >= 8, "latch keeps playing after release");
+        s.latch = false;
+
+        s.velocity = 110;
+        auto fixedVel = run (s, { 60 }, 4);
+        check (! fixedVel.empty() && fixedVel.front().vel == 110, "fixed velocity overrides the played one");
+        s.velocity = 0;
+
+        s.swing = 1.0f;
+        std::vector<int> swung;
+        for (const auto& e : run (s, { 60 }, blocks)) if (e.on) swung.push_back (e.sample);
+        check (swung.size() >= 3 && std::abs (swung[1] - 9000) <= 1 && std::abs (swung[2] - 12000) <= 1,
+               "full swing delays every second step by half a step");
+        s.swing = 0.0f;
+
+        // Off: notes pass through untouched
+        s.on = false;
+        auto thru = run (s, { 60, 64 }, 4);
+        check (thru.size() == 2 && thru[0].on && thru[1].on, "arp off passes notes through");
+
+        // Host sync: steps land on the beat grid
+        {
+            Arpeggiator arp;
+            arp.prepare (48000.0);
+            ArpSettings hs;
+            hs.on = true;
+            hs.rate = 3;   // 1/4
+            std::vector<int> times;
+            double ppq = 0.3;   // start mid-beat
+            for (int b = 0; b < 200; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 90), 0);
+                arp.process (midi, 480, hs, 120.0, true, ppq);
+                for (const auto meta : midi)
+                    if (meta.getMessage().isNoteOn()) times.push_back (b * 480 + meta.samplePosition);
+                ppq += 480.0 / 24000.0;   // 120 BPM: 24000 samples per beat
+            }
+            // Beat 1.0 is 0.7 beats in = 16800 samples, then every 24000
+            check (times.size() >= 3 && times[0] == 0 && std::abs (times[1] - 16800) <= 1 && std::abs (times[2] - 40800) <= 1,
+                   "host-synced arp plays at once, then on the beat grid");
+        }
+    }
 
     std::cout << "Envelope curves" << std::endl;
     {
@@ -318,6 +435,188 @@ int main (int argc, char** argv)
         }
     }
 
+    std::cout << "Osc link (3 -> 2)" << std::endl;
+    {
+        constexpr double sr = 48000.0;
+        constexpr int os = 2;
+        const auto bank = AnalogBank::forSampleRate (sr);
+
+        Osc1Settings master;   // saw, level 0: muted master must still drive the link
+        master.level = 0.0f;
+        Osc1Settings slave;
+        slave.waveOn = { true, false, false, false };
+        slave.level = 1.0f;
+
+        // Renders master + slave linked at 2x in mod-block chunks; returns the slave's decimated left channel
+        auto run = [&] (Osc1& m, Osc1& s, double masterHz, double slaveHz, bool sync, float xmod, int total,
+                        const Osc1Settings& slaveSettings)
+        {
+            Halfband2x dec;
+            std::vector<float> out;
+            Osc1::LinkBuffer buf;
+            for (int pos = 0; pos < total; pos += 32)
+            {
+                const int n = juce::jmin (32, total - pos), n2 = n * os;
+                float ml[64] = {}, mr[64] = {}, sl[64] = {}, srr[64] = {};
+                m.renderLinked (master, masterHz, os, ml, mr, n2, &buf, nullptr, false, 0.0f);
+                s.renderLinked (slaveSettings, slaveHz, os, sl, srr, n2, nullptr, &buf, sync, xmod);
+                for (int j = 0; j < n; ++j)
+                    out.push_back ((float) dec.down (sl[2 * j], sl[2 * j + 1]));
+            }
+            return out;
+        };
+
+        // Sync phase: after any amount of time, slave phase = (time since the master's last wrap) * slave inc
+        {
+            const double masterHz = 311.13, slaveHz = 311.13 * 2.618;
+            Osc1 m, s;
+            m.prepare (sr, bank.get());
+            s.prepare (sr, bank.get());
+            m.noteOn (master, {});
+            s.noteOn (slave, {});
+            float maxErr = 0.0f;
+            for (int chunk = 0; chunk < 200; ++chunk)
+            {
+                run (m, s, masterHz, slaveHz, true, 0.0f, 32 + chunk % 7, slave);
+                const double incM = masterHz / (sr * os), incS = slaveHz / (sr * os);
+                const double expected = std::fmod (m.getBasePhase() / incM * incS, 1.0);
+                double err = std::abs (s.getBasePhase() - expected);
+                err = juce::jmin (err, 1.0 - err);
+                maxErr = juce::jmax (maxErr, (float) err);
+            }
+            check (maxErr < 1e-6f, "synced slave phase follows the master's last wrap exactly (err " + juce::String (maxErr, 9) + ")");
+        }
+
+        // Alias check: synced slave at a non-integer ratio. Energy away from master harmonics (< 18 kHz).
+        // Landing phases: on the saw's own step (the classic case), just after / before it, mid-ramp; and a pulse.
+        struct AliasCase { const char* name; Wave wave; float phase; double ratio; int model; };
+        for (const auto& c : { AliasCase { "saw, lands on its step", WaveSaw, 0.0f, 2.37, ModelIdeal },
+                               AliasCase { "saw, lands just after its step", WaveSaw, 0.02f, 2.37, ModelIdeal },
+                               AliasCase { "saw, lands just before its step", WaveSaw, 0.98f, 2.37, ModelIdeal },
+                               AliasCase { "saw, lands mid-ramp", WaveSaw, 0.5f, 2.37, ModelIdeal },
+                               AliasCase { "saw, ratio 5.71", WaveSaw, 0.0f, 5.71, ModelIdeal },
+                               AliasCase { "saw, Model D core", WaveSaw, 0.0f, 2.37, ModelMiniD },
+                               AliasCase { "saw, SEM core", WaveSaw, 0.0f, 2.37, ModelSEM },
+                               AliasCase { "pulse 30 %", WavePulse, 0.0f, 2.37, ModelIdeal } })
+        {
+            Osc1Settings sl = slave;
+            sl.model = c.model;
+            sl.waveOn = { c.wave == WaveSaw, c.wave == WavePulse, false, false };
+            sl.wavePhase[(size_t) c.wave] = c.phase;
+            sl.pulseWidth = 0.3f;
+
+            const double masterHz = 523.25, slaveHz = 523.25 * c.ratio;
+            Osc1 m, s;
+            m.prepare (sr, bank.get());
+            s.prepare (sr, bank.get());
+            m.noteOn (master, {});
+            s.noteOn (sl, {});
+            constexpr int order = 14, size = 1 << order;
+            run (m, s, masterHz, slaveHz, true, 0.0f, 4096, sl);   // settle
+            auto x = run (m, s, masterHz, slaveHz, true, 0.0f, size, sl);
+
+            std::vector<float> fftData ((size_t) size * 2, 0.0f);
+            juce::dsp::WindowingFunction<float> win ((size_t) size, juce::dsp::WindowingFunction<float>::blackmanHarris, false);
+            std::copy (x.begin(), x.end(), fftData.begin());
+            win.multiplyWithWindowingTable (fftData.data(), (size_t) size);
+            juce::dsp::FFT fft (order);
+            fft.performFrequencyOnlyForwardTransform (fftData.data());
+
+            double harmonic = 0.0, alias = 0.0;
+            const double binHz = sr / size;
+            for (int b = 1; b < size / 2; ++b)
+            {
+                const double f = b * binHz;
+                if (f > 18000.0) break;
+                const double pw = (double) fftData[(size_t) b] * fftData[(size_t) b];
+                const double k = std::round (f / masterHz);
+                (std::abs (f - k * masterHz) <= 6.0 * binHz ? harmonic : alias) += pw;
+            }
+            const double db = 10.0 * std::log10 (alias / harmonic);
+            check (db < -65.0, juce::String ("synced ") + c.name + ": alias energy " + juce::String (db, 1) + " dB below the harmonics");
+        }
+
+        // Cross mod, Jupiter-8 law: exponential, square / saw unipolar (pitch only goes up).
+        // A 50 % square master at depth d holds the slave at its own pitch half the time and
+        // 2^(6d) above it the other half: average pitch = f * (0.5 + 0.5 * 2^(6d)).
+        {
+            Osc1Settings squareMaster = master;
+            squareMaster.waveOn = { false, true, false, false };
+            squareMaster.pulseWidth = 0.5f;
+            Osc1Settings sawMaster = master;
+            Osc1Settings sineSlave = slave;
+            sineSlave.waveOn = { false, false, true, false };
+
+            // Average slave pitch (Hz) over one second, from rising zero crossings of its sine
+            auto averageHz = [&] (const Osc1Settings& mset, float depth, bool& finite, float& minRatio)
+            {
+                Osc1 m, s;
+                m.prepare (sr, bank.get());
+                s.prepare (sr, bank.get());
+                m.noteOn (mset, {});
+                s.noteOn (sineSlave, {});
+                Osc1::LinkBuffer buf;
+                int crossings = 0;
+                float prev = 0.0f;
+                double prevPhase = 0.0;
+                minRatio = 1.0e9f;
+                finite = true;
+                for (int pos = 0; pos < (int) sr; pos += 32)
+                {
+                    float ml[64] = {}, mr[64] = {}, sl[64] = {}, srr[64] = {};
+                    m.renderLinked (mset, 200.0, os, ml, mr, 64, &buf, nullptr, false, 0.0f);
+                    s.renderLinked (sineSlave, 300.0, os, sl, srr, 64, nullptr, &buf, false, depth);
+                    for (int j = 0; j < 64; ++j)
+                    {
+                        finite = finite && std::isfinite (sl[j]);
+                        if (prev < 0.0f && sl[j] >= 0.0f) ++crossings;
+                        prev = sl[j];
+                    }
+                    // Base clock advance over this chunk vs. the unmodulated slave (64 samples at 2x)
+                    double adv = s.getBasePhase() - prevPhase;
+                    while (adv <= 0.0) adv += 1.0;
+                    prevPhase = s.getBasePhase();
+                    if (pos > 0)
+                        minRatio = juce::jmin (minRatio, (float) (adv / (64.0 * 300.0 / (sr * os))));
+                }
+                return (double) crossings;
+            };
+
+            bool finite = true;
+            float minRatio = 0.0f;
+            const double dry = averageHz (squareMaster, 0.0f, finite, minRatio);
+            check (std::abs (dry - 300.0) <= 1.0, "x-mod depth 0 leaves the slave at its own pitch (" + juce::String (dry, 0) + " Hz)");
+
+            for (float depth : { 1.0f / 6.0f, 0.5f })
+            {
+                const double expected = 300.0 * (0.5 + 0.5 * std::exp2 (6.0 * depth));
+                const double got = averageHz (squareMaster, depth, finite, minRatio);
+                check (finite && std::abs (got / expected - 1.0) < 0.02,
+                       "x-mod " + juce::String (juce::roundToInt (depth * 100)) + " %, square: slave averages " + juce::String (got, 0)
+                       + " Hz (expected " + juce::String (expected, 0) + ": +" + juce::String (6.0 * depth, 1) + " oct when high)");
+            }
+
+            // (30 %: the slave stays under one cycle per measured chunk)
+            averageHz (sawMaster, 0.3f, finite, minRatio);
+            check (finite && minRatio > 0.999f, "x-mod saw is unipolar: the slave never drops below its own pitch (min "
+                                                + juce::String (minRatio, 4) + " x)");
+        }
+
+        // Full processor: sync + x-mod + a fast sweep of Osc 2 pitch stays finite and audible
+        {
+            AptumAudioProcessor p;
+            p.prepareToPlay (sr, 512);
+            setParam (p, "osc1_saw_on", 0.0f);
+            setParam (p, "osc2_saw_on", 1.0f);
+            setParam (p, "osc2_octave", 1.0f);
+            setParam (p, ParamIDs::oscSync, 1.0f);
+            setParam (p, ParamIDs::oscXMod, 0.7f);
+            bool finite = true;
+            const float peak = renderPeak (p, 48, 80, finite);
+            check (finite && peak > 0.05f && peak < 4.0f, "processor: synced + cross-modded Osc 2 renders (peak " + juce::String (peak, 3) + ")");
+        }
+    }
+
     std::cout << "Analog models" << std::endl;
     {
         using Shape = AnalogBank::Shape;
@@ -558,6 +857,13 @@ int main (int argc, char** argv)
             { FilterJunoLp, 100.0, 8000.0, 60.0 }, { FilterJunoHp, 10000.0, 125.0, 15.0 },
             { FilterLp12, 100.0, 8000.0, 32.0 }, { FilterLp18, 100.0, 8000.0, 48.0 }, { FilterLp24, 100.0, 8000.0, 64.0 },
             { FilterHp12, 10000.0, 125.0, 32.0 }, { FilterHp18, 10000.0, 125.0, 48.0 }, { FilterHp24, 10000.0, 125.0, 64.0 },
+            { FilterJp4Lp, 100.0, 8000.0, 60.0 }, { FilterJp8Lp24, 100.0, 8000.0, 60.0 }, { FilterJp8Lp12, 100.0, 8000.0, 32.0 },
+            { FilterJp6Lp, 100.0, 8000.0, 60.0 }, { FilterJp6Hp, 10000.0, 125.0, 60.0 },
+            { FilterSemLp, 100.0, 8000.0, 30.0 }, { FilterSemHp, 10000.0, 125.0, 30.0 },
+            { FilterMs20Lp, 100.0, 8000.0, 30.0 }, { FilterMs20Hp, 10000.0, 125.0, 30.0 },
+            { FilterMoogLp24, 100.0, 8000.0, 64.0 }, { FilterMoogLp12, 100.0, 8000.0, 32.0 },
+            { FilterMoogHp, 10000.0, 125.0, 64.0 },
+            { FilterSteinerLp, 100.0, 8000.0, 30.0 }, { FilterSteinerHp, 10000.0, 125.0, 30.0 },
         };
         for (const auto& sl : slopes)
         {
@@ -580,9 +886,13 @@ int main (int argc, char** argv)
         }
 
         // Resonance raises a peak at the cutoff relative to the passband
-        for (int type : { FilterJunoLp, FilterJunoHp, FilterLp12, FilterLp24, FilterHp24 })
+        for (int type : { FilterJunoLp, FilterJunoHp, FilterLp12, FilterLp24, FilterHp24,
+                          FilterJp4Lp, FilterJp6Lp, FilterJp6Hp, FilterJp8Lp12, FilterJp8Lp24, FilterSemLp, FilterSemHp,
+                          FilterMs20Lp, FilterMs20Hp, FilterMoogLp24, FilterMoogLp12, FilterMoogHp,
+                          FilterSteinerLp, FilterSteinerHp })
         {
-            const bool isHp = type == FilterJunoHp || type == FilterHp24;
+            const bool isHp = type == FilterJunoHp || type == FilterHp24 || type == FilterJp6Hp || type == FilterSemHp
+                           || type == FilterMs20Hp || type == FilterMoogHp || type == FilterSteinerHp;
             const auto p = make (type, 1000.0f, 0.85f);
             const double peak = juce::jmax (gainDb (p, 900.0), gainDb (p, 1000.0), gainDb (p, 1100.0));
             const double pass = gainDb (p, isHp ? 12000.0 : 80.0);
@@ -599,6 +909,217 @@ int main (int argc, char** argv)
             float peak = 0.0f;
             for (int i = 24000; i < 48000; ++i) peak = juce::jmax (peak, std::abs (l[(size_t) i]));
             check (std::isfinite (peak) && peak > 0.05f && peak < 2.0f, "Juno LP self-oscillates at full resonance (peak " + juce::String (peak, 3) + ")");
+        }
+
+        // JP-4 screams on its own at full resonance; the JP-8 rings but stays silent
+        for (int type : { FilterJp4Lp, FilterJp8Lp24 })
+        {
+            FilterSlot f;
+            f.prepare (fs);
+            auto p = make (type, 800.0f, 1.0f);
+            std::vector<float> l (48000, 0.0f), r (48000, 0.0f);
+            f.process (p, l.data(), r.data(), 48000, 0.0f, 0.0f, 60);
+            float peak = 0.0f;
+            for (int i = 24000; i < 48000; ++i) peak = juce::jmax (peak, std::abs (l[(size_t) i]));
+            const bool osc = type == FilterJp4Lp;
+            check (std::isfinite (peak) && (osc ? (peak > 0.05f && peak < 3.0f) : peak < 1.0e-3f),
+                   names[type] + (osc ? " self-oscillates" : " does not self-oscillate") + " at full resonance (peak " + juce::String (peak, 4) + ")");
+        }
+
+        // MS-20: both screams self-oscillate (clipper-bounded); the LP keeps its bass near full resonance
+        for (int type : { FilterMs20Lp, FilterMs20Hp })
+        {
+            FilterSlot f;
+            f.prepare (fs);
+            std::vector<float> l (48000, 0.0f), r (48000, 0.0f);
+            f.process (make (type, 800.0f, 1.0f), l.data(), r.data(), 48000, 0.0f, 0.0f, 60);
+            float peak = 0.0f;
+            for (int i = 24000; i < 48000; ++i) peak = juce::jmax (peak, std::abs (l[(size_t) i]));
+            check (std::isfinite (peak) && peak > 0.05f && peak < 3.0f,
+                   names[type] + " self-oscillates at full resonance (peak " + juce::String (peak, 4) + ")");
+        }
+        {
+            const double bass = gainDb (make (FilterMs20Lp, 1000.0f, 0.9f), 60.0);
+            check (std::abs (bass) < 0.5, "MS-20 LP: bass at high resonance " + juce::String (bass, 2) + " dB");
+        }
+
+        // Moog ladder: self-oscillates from silence on pitch (exact ZDF solve), BP centred, bounded
+        for (double hz : { 220.0, 1000.0, 4000.0 })
+        {
+            FilterSlot f;
+            f.prepare (fs);
+            const int n = 96000;
+            std::vector<float> l ((size_t) n, 0.0f), r ((size_t) n, 0.0f);
+            f.process (make (FilterMoogLp24, (float) hz, 1.0f), l.data(), r.data(), n, 0.0f, 0.0f, 60);
+            float peak = 0.0f;
+            int crossings = 0, first = -1, last = -1;
+            double firstFrac = 0.0, lastFrac = 0.0;
+            for (int i = n / 2; i < n; ++i)
+            {
+                peak = juce::jmax (peak, std::abs (l[(size_t) i]));
+                const float a = l[(size_t) i - 1], b = l[(size_t) i];
+                if (a < 0.0f && b >= 0.0f)   // upward zero crossing, interpolated
+                {
+                    const double frac = (double) i - 1.0 + (double) (-a / (b - a));
+                    if (first < 0) { first = i; firstFrac = frac; }
+                    last = i; lastFrac = frac;
+                    ++crossings;
+                }
+            }
+            const double measured = crossings > 1 ? (crossings - 1) * fs / (lastFrac - firstFrac) : 0.0;
+            const double cents = measured > 0.0 ? 1200.0 * std::log2 (measured / hz) : 1.0e9;
+            check (std::isfinite (peak) && peak > 0.1f && peak < 3.0f && std::abs (cents) < 8.0,
+                   "Moog LP 24 self-oscillates at " + juce::String (hz, 0) + " Hz cutoff: " + juce::String (measured, 1)
+                   + " Hz (" + juce::String (cents, 1) + " cents), peak " + juce::String (peak, 3));
+        }
+        {
+            const auto bp = make (FilterMoogBp, 1000.0f);
+            const double centre = gainDb (bp, 1000.0), skirt = juce::jmax (gainDb (bp, 125.0), gainDb (bp, 8000.0));
+            check (std::abs (centre) < 1.0 && skirt < centre - 20.0,   // 12 dB/oct skirts
+                   "Moog BP: centre " + juce::String (centre, 2) + " dB, skirts " + juce::String (skirt, 1) + " dB");
+            const double bass = gainDb (make (FilterMoogLp24, 1000.0f, 0.9f), 60.0);
+            check (bass < -3.0 && bass > -10.0, "Moog LP 24: some classic bass loss at high resonance (" + juce::String (bass, 2) + " dB)");
+
+            // Loud, driven, near self-oscillation: every Moog mode stays bounded and finite
+            bool ok = true;
+            for (int type : { FilterMoogLp24, FilterMoogLp12, FilterMoogBp, FilterMoogHp })
+            {
+                FilterSlot f;
+                f.prepare (fs);
+                auto p = make (type, 3000.0f, 1.0f);
+                p.drive = 1.0f;
+                std::vector<float> l (48000), r (48000);
+                for (int i = 0; i < 48000; ++i)
+                    l[(size_t) i] = r[(size_t) i] = 4.0f * (2.0f * (float) ((i * 110) % 48000) / 48000.0f - 1.0f);   // loud saw
+                f.process (p, l.data(), r.data(), 48000, 0.0f, 0.0f, 60);
+                for (auto v : l) ok = ok && std::isfinite (v) && std::abs (v) < 8.0f;
+            }
+            check (ok, "Moog modes bounded with a loud driven saw at full resonance");
+        }
+
+        // Steiner-Parker: screams from silence on pitch in every mode, BP centred, LP keeps its bass, bounded
+        for (int type : { FilterSteinerLp, FilterSteinerBp, FilterSteinerHp })
+            for (double hz : { 220.0, 1000.0, 4000.0 })
+            {
+                FilterSlot f;
+                f.prepare (fs);
+                const int n = 96000;
+                std::vector<float> l ((size_t) n, 0.0f), r ((size_t) n, 0.0f);
+                f.process (make (type, (float) hz, 1.0f), l.data(), r.data(), n, 0.0f, 0.0f, 60);
+                float peak = 0.0f;
+                int crossings = 0;
+                double firstFrac = -1.0, lastFrac = 0.0;
+                for (int i = n / 2; i < n; ++i)
+                {
+                    peak = juce::jmax (peak, std::abs (l[(size_t) i]));
+                    const float a = l[(size_t) i - 1], b = l[(size_t) i];
+                    if (a < 0.0f && b >= 0.0f)
+                    {
+                        const double frac = (double) i - 1.0 + (double) (-a / (b - a));
+                        if (firstFrac < 0.0) firstFrac = frac;
+                        lastFrac = frac;
+                        ++crossings;
+                    }
+                }
+                const double measured = crossings > 1 ? (crossings - 1) * fs / (lastFrac - firstFrac) : 0.0;
+                const double cents = measured > 0.0 ? 1200.0 * std::log2 (measured / hz) : 1.0e9;
+                check (std::isfinite (peak) && peak > 0.1f && peak < 3.0f && std::abs (cents) < 8.0,
+                       names[type] + " self-oscillates at " + juce::String (hz, 0) + " Hz cutoff: " + juce::String (measured, 1)
+                       + " Hz (" + juce::String (cents, 1) + " cents), peak " + juce::String (peak, 3));
+            }
+        {
+            const auto bp = make (FilterSteinerBp, 1000.0f);
+            const double centre = gainDb (bp, 1000.0), skirt = juce::jmax (gainDb (bp, 125.0), gainDb (bp, 8000.0));
+            check (std::abs (centre) < 1.0 && skirt < centre - 10.0,
+                   "Steiner BP: centre " + juce::String (centre, 2) + " dB, skirts " + juce::String (skirt, 1) + " dB");
+            const auto bpRes = make (FilterSteinerBp, 1000.0f, 0.8f);
+            const double narrow = gainDb (bpRes, 1000.0) - juce::jmax (gainDb (bpRes, 500.0), gainDb (bpRes, 2000.0));
+            check (narrow > 12.0, "Steiner BP: resonance narrows the band (" + juce::String (narrow, 1) + " dB over an octave out)");
+            const double bass = gainDb (make (FilterSteinerLp, 1000.0f, 0.8f), 60.0);
+            check (std::abs (bass) < 0.5, "Steiner LP: bass at high resonance " + juce::String (bass, 2) + " dB");
+
+            bool ok = true;
+            for (int type : { FilterSteinerLp, FilterSteinerBp, FilterSteinerHp })
+            {
+                FilterSlot f;
+                f.prepare (fs);
+                auto p = make (type, 3000.0f, 1.0f);
+                p.drive = 1.0f;
+                std::vector<float> l (48000), r (48000);
+                for (int i = 0; i < 48000; ++i)
+                    l[(size_t) i] = r[(size_t) i] = 4.0f * (2.0f * (float) ((i * 110) % 48000) / 48000.0f - 1.0f);
+                f.process (p, l.data(), r.data(), 48000, 0.0f, 0.0f, 60);
+                for (auto v : l) ok = ok && std::isfinite (v) && std::abs (v) < 8.0f;
+            }
+            check (ok, "Steiner modes bounded with a loud driven saw at full resonance");
+        }
+
+        // JP-6 band-pass: peak at the centre, both skirts down
+        {
+            const auto p = make (FilterJp6Bp, 1000.0f);
+            const double centre = gainDb (p, 1000.0);
+            const double skirt = juce::jmax (gainDb (p, 125.0), gainDb (p, 8000.0));
+            check (centre > -8.0 && centre < 0.5 && skirt < centre - 24.0,
+                   names[FilterJp6Bp] + ": centre " + juce::String (centre, 2) + " dB, skirts " + juce::String (skirt, 1) + " dB");
+        }
+
+        // SEM: band-pass centred, notch deep at the cutoff; the LP keeps its bass at full resonance
+        {
+            const auto bp = make (FilterSemBp, 1000.0f);
+            const double centre = gainDb (bp, 1000.0), skirt = juce::jmax (gainDb (bp, 125.0), gainDb (bp, 8000.0));
+            check (std::abs (centre) < 1.0 && skirt < centre - 12.0,   // 2-pole: 6 dB/oct skirts at low Q
+                   "SEM BP: centre " + juce::String (centre, 2) + " dB, skirts " + juce::String (skirt, 1) + " dB");
+            const auto notch = make (FilterSemNotch, 1000.0f);
+            const double depth = gainDb (notch, 1000.0), sides = juce::jmin (gainDb (notch, 100.0), gainDb (notch, 10000.0));
+            check (sides - depth > 30.0 && std::abs (sides) < 1.0,
+                   "SEM Notch: " + juce::String (depth, 1) + " dB at the cutoff, " + juce::String (sides, 2) + " dB either side");
+            const double bass = gainDb (make (FilterSemLp, 1000.0f, 1.0f), 60.0);
+            check (std::abs (bass) < 0.5, "SEM LP: bass at full resonance " + juce::String (bass, 2) + " dB");
+
+            FilterSlot f;   // damping-only resonance: never oscillates by itself
+            f.prepare (fs);
+            std::vector<float> l (48000, 0.0f), r (48000, 0.0f);
+            f.process (make (FilterSemLp, 800.0f, 1.0f), l.data(), r.data(), 48000, 0.0f, 0.0f, 60);
+            float peak = 0.0f;
+            for (auto v : l) peak = juce::jmax (peak, std::abs (v));
+            check (peak < 1.0e-6f, "SEM LP silent at full resonance with no input (peak " + juce::String (peak, 7) + ")");
+        }
+
+        // 2x oversampling cuts aliasing: a driven ~5 kHz sine through each saturating type.
+        // Power at the true harmonics (below Nyquist) vs everything else in the spectrum.
+        {
+            constexpr int order = 13, n = 1 << order, bin = 851;   // 851 * 48000 / 8192 = 4986 Hz
+            juce::dsp::FFT fft (order);
+            auto aliasDb = [&] (int type, bool allowOs)
+            {
+                FilterSlot f;
+                f.prepare (fs);
+                f.setOversamplingAllowed (allowOs);
+                auto p = make (type, 20000.0f, 0.3f);
+                p.drive = 0.5f;
+                std::vector<float> l ((size_t) n * 2);
+                for (size_t i = 0; i < l.size(); ++i)
+                    l[i] = std::sin (2.0f * juce::MathConstants<float>::pi * (float) bin * (float) i / (float) n);
+                f.process (p, l.data(), nullptr, (int) l.size(), 0.0f, 0.0f, 60);
+                std::vector<float> spec ((size_t) n * 2, 0.0f);
+                for (int i = 0; i < n; ++i)   // second half: settled; Hann window
+                    spec[(size_t) i] = l[(size_t) (n + i)] * 0.5f * (1.0f - std::cos (2.0f * juce::MathConstants<float>::pi * (float) i / (float) n));
+                fft.performFrequencyOnlyForwardTransform (spec.data());
+                double harm = 0.0, alias = 0.0;
+                for (int k = 4; k < n / 2; ++k)
+                {
+                    const double pw = (double) spec[(size_t) k] * spec[(size_t) k];
+                    const int nearest = (k + bin / 2) / bin;   // harmonic number of the closest true harmonic
+                    (std::abs (k - nearest * bin) <= 3 && nearest >= 1 ? harm : alias) += pw;
+                }
+                return 10.0 * std::log10 (alias / harm + 1e-30);
+            };
+            for (int type : { FilterJunoLp, FilterJp4Lp, FilterJp6Lp, FilterJp8Lp24, FilterSemLp, FilterMs20Lp, FilterMoogLp24, FilterSteinerLp, FilterLp24 })
+            {
+                const double base = aliasDb (type, false), os = aliasDb (type, true);
+                check (os < base - 12.0, names[type] + " (driven): aliasing " + juce::String (base, 1) + " dB -> "
+                                          + juce::String (os, 1) + " dB with 2x oversampling");
+            }
         }
 
         // Every type survives full resonance + drive + a hard modulation sweep on loud noise
@@ -739,6 +1260,20 @@ int main (int argc, char** argv)
         check (findModDest ("osc1_semi") == findModDest ("osc1_octave") && dests[(size_t) findModDest ("osc1_semi")].field == DestField::OscPitch,
                "octave / semi knobs drop onto Osc Pitch");
         check (findModDest (ParamIDs::masterGain) < 0, "master gain is not a per-voice destination");
+        {
+            int sweeps = 0;
+            bool fourOct = true;
+            for (const auto& d : dests)
+                if (d.field == DestField::OscSweep)
+                {
+                    ++sweeps;
+                    fourOct = fourOct && d.isVirtual() && d.overshoot && juce::approximatelyEqual (d.virtualMax - d.virtualMin, 48.0f);
+                    SynthSettings s; VoiceModExtras x;
+                    applyModDest (d, 30.5f, 0.0f, s, x);   // unclamped, continuous
+                    fourOct = fourOct && juce::approximatelyEqual (x.pitchSemis[(size_t) d.index], 30.5f);
+                }
+            check (sweeps == numOscs && fourOct, "every osc has a continuous Pitch Sweep destination (100 % = 4 octaves)");
+        }
 
         auto mset = [&proc] (int m, const char* key, float v) { setParam (proc, ParamIDs::modID (m, key).toRawUTF8(), v); };
         setParam (proc, ParamIDs::sawOn, 1.0f);
@@ -782,6 +1317,13 @@ int main (int argc, char** argv)
         const auto monoChopped = windowRange (57, 1.0f);
         check (monoChopped.first < monoChopped.second * 0.05f, "mono LFO drives the voices too");
         setParam (proc, ParamIDs::lfoID (0, "mono").toRawUTF8(), 0.0f);
+
+        // Switched-off slot: the route is kept but has no effect
+        mset (0, "on", 0.0f);
+        const auto off = windowRange (57, 1.0f);
+        check (off.first > off.second * 0.5f, "disabled slot does not modulate (min " + juce::String (off.first, 4)
+               + ", max " + juce::String (off.second, 3) + ")");
+        mset (0, "on", 1.0f);
 
         // Unipolar: the square only ever adds level, so the note never drops out
         mset (0, "bipolar", 0.0f);
@@ -1125,6 +1667,157 @@ int main (int argc, char** argv)
         setParam (proc, ParamIDs::unison, 7.0f);
     }
 
+    // --- FX rack: every type / mode stays finite and bounded, produces output, reverbs ring on ---
+    {
+        std::cout << "FX rack" << std::endl;
+        constexpr double sr = 48000.0;
+        juce::Random rng (7);
+
+        for (int type = 1; type < NumFxTypes; ++type)
+        {
+            const auto& info = fxInfo (type);
+            for (int mode = 0; mode < juce::jmax (1, info.modes.size()); ++mode)
+            {
+                FxRack rack;
+                rack.prepare (sr);
+                std::array<FxSlotSettings, numFxSlots> fx {};
+                fx[0] = { type, true, mode, 1.0f, info.defaults };
+                if (type == FxDelay)
+                    fx[0].p[1] = 0.9f;   // high feedback must stay stable
+
+                juce::AudioBuffer<float> buf (2, 512);
+                bool finite = true;
+                float peak = 0.0f;
+                double inEnergy = 0.0, outEnergy = 0.0, tailEnergy = 0.0;
+                const int blocks = (int) (4.0 * sr / 512);
+                for (int b = 0; b < blocks; ++b)
+                {
+                    const bool feeding = b < (int) (0.5 * sr / 512);
+                    for (int ch = 0; ch < 2; ++ch)
+                        for (int i = 0; i < 512; ++i)
+                            buf.setSample (ch, i, feeding ? (rng.nextFloat() * 2.0f - 1.0f) * 0.5f : 0.0f);
+                    if (feeding)
+                        inEnergy += buf.getRMSLevel (0, 0, 512) * buf.getRMSLevel (0, 0, 512);
+
+                    rack.process (buf, fx, 120.0);
+
+                    for (int ch = 0; ch < 2; ++ch)
+                        for (int i = 0; i < 512; ++i)
+                        {
+                            const float v = buf.getSample (ch, i);
+                            finite = finite && std::isfinite (v);
+                            peak = juce::jmax (peak, std::abs (v));
+                        }
+                    const double e = buf.getRMSLevel (0, 0, 512) * buf.getRMSLevel (0, 0, 512);
+                    (feeding ? outEnergy : tailEnergy) += e;
+                }
+                const float gainDb = (float) (10.0 * std::log10 ((outEnergy + 1e-12) / (inEnergy + 1e-12)));
+                const bool tailOk = type != FxReverb && type != FxDelay ? true : tailEnergy > 1e-4;
+                check (finite && peak < 6.0f && gainDb > -24.0f && gainDb < 12.0f && tailOk,
+                       info.name + " / " + (info.modes.isEmpty() ? juce::String ("-") : info.modes[mode])
+                       + " (gain " + juce::String (gainDb, 1) + " dB, peak " + juce::String (peak, 2)
+                       + ", tail " + juce::String (tailEnergy, 4) + ")");
+            }
+        }
+
+        // Juno chorus: I / II / I+II differ; width 0 collapses to mono, width 1 is stereo
+        {
+            auto runChorus = [sr] (int mode, float width, juce::AudioBuffer<float>& out)
+            {
+                FxRack rack;
+                rack.prepare (sr);
+                std::array<FxSlotSettings, numFxSlots> fx {};
+                fx[0] = { FxChorus, true, mode, 1.0f, { width, 0.0f, 0.0f, 0.0f } };
+                out.setSize (2, 512 * 200);
+                for (int i = 0; i < out.getNumSamples(); ++i)
+                    for (int ch = 0; ch < 2; ++ch)
+                        out.setSample (ch, i, 0.4f * std::sin ((float) i * 0.0571f));
+                for (int b = 0; b < 200; ++b)
+                {
+                    juce::AudioBuffer<float> view (out.getArrayOfWritePointers(), 2, b * 512, 512);
+                    rack.process (view, fx, 120.0);
+                }
+            };
+            juce::AudioBuffer<float> one, two, mono;
+            runChorus (ChorusI, 1.0f, one);
+            runChorus (ChorusII, 1.0f, two);
+            runChorus (ChorusI, 0.0f, mono);
+            float diffModes = 0.0f, side = 0.0f, monoSide = 0.0f;
+            for (int i = 512 * 20; i < one.getNumSamples(); ++i)
+            {
+                diffModes = juce::jmax (diffModes, std::abs (one.getSample (0, i) - two.getSample (0, i)));
+                side = juce::jmax (side, std::abs (one.getSample (0, i) - one.getSample (1, i)));
+                monoSide = juce::jmax (monoSide, std::abs (mono.getSample (0, i) - mono.getSample (1, i)));
+            }
+            check (fxInfo (FxChorus).modes.size() == 3 && diffModes > 0.05f && side > 0.05f && monoSide < 1e-5f,
+                   "Juno chorus: I / II differ, stereo at width 100 %, mono at 0 % (side " + juce::String (side, 3) + ")");
+        }
+
+        // Juno chorus through the whole plugin: modes I and II must come out stereo, I+II mono
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            AptumAudioProcessor p;
+            p.prepareToPlay (sr, 512);
+            for (int s = 0; s < numFxSlots; ++s)
+                setParam (p, ParamIDs::fxID (s, "on").toRawUTF8(), 0.0f);
+            setParam (p, ParamIDs::fxID (0, "type").toRawUTF8(), (float) FxChorus);
+            setParam (p, ParamIDs::fxID (0, "on").toRawUTF8(), 1.0f);
+            setParam (p, ParamIDs::fxID (0, "mode").toRawUTF8(), (float) mode);
+            setParam (p, ParamIDs::fxID (0, "mix").toRawUTF8(), 0.5f);
+            setParam (p, ParamIDs::fxID (0, "p1").toRawUTF8(), 1.0f);
+            juce::AudioBuffer<float> buffer (2, 512);
+            double mid = 0.0, side = 0.0;
+            for (int b = 0; b < 300; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 0);
+                p.processBlock (buffer, midi);
+                if (b > 50)
+                    for (int i = 0; i < 512; ++i)
+                    {
+                        const double l = buffer.getSample (0, i), r = buffer.getSample (1, i);
+                        mid += (l + r) * (l + r);
+                        side += (l - r) * (l - r);
+                    }
+            }
+            const double ratioDb = 10.0 * std::log10 ((side + 1e-20) / (mid + 1e-20));
+            check (mode == ChorusI_II ? ratioDb < -60.0 : ratioDb > -20.0,
+                   "Juno chorus mode " + juce::String (mode) + " in the plugin: side/mid " + juce::String (ratioDb, 1) + " dB");
+        }
+
+        // Switching type mid-stream and a mono bus stay clean
+        {
+            FxRack rack;
+            rack.prepare (sr);
+            std::array<FxSlotSettings, numFxSlots> fx {};
+            juce::AudioBuffer<float> mono (1, 300);
+            bool finite = true;
+            for (int b = 0; b < 400; ++b)
+            {
+                fx[2] = { b < 200 ? (int) FxReverb : (int) FxRingMod, true, 0, 0.5f, fxInfo (b < 200 ? FxReverb : FxRingMod).defaults };
+                for (int i = 0; i < 300; ++i)
+                    mono.setSample (0, i, std::sin ((float) (b * 300 + i) * 0.05f) * 0.5f);
+                rack.process (mono, fx, 120.0);
+                for (int i = 0; i < 300; ++i)
+                    finite = finite && std::isfinite (mono.getSample (0, i)) && std::abs (mono.getSample (0, i)) < 4.0f;
+            }
+            check (finite, "FX type switch on a mono bus stays finite");
+        }
+
+        // Off slots are bit-transparent
+        {
+            FxRack rack;
+            rack.prepare (sr);
+            std::array<FxSlotSettings, numFxSlots> fx {};
+            for (int s = 0; s < numFxSlots; ++s)
+                fx[(size_t) s] = { FxReverb, false, 0, 0.5f, fxInfo (FxReverb).defaults };
+            juce::AudioBuffer<float> buf (2, 256);
+            for (int i = 0; i < 256; ++i) { buf.setSample (0, i, 0.3f); buf.setSample (1, i, -0.2f); }
+            rack.process (buf, fx, 120.0);
+            check (buf.getSample (0, 100) == 0.3f && buf.getSample (1, 200) == -0.2f, "FX slots that are off leave the signal untouched");
+        }
+    }
+
     if (argc > 1)
     {
         for (auto id : { ParamIDs::sawOn, ParamIDs::pulseOn }) setParam (proc, id, 1.0f);
@@ -1212,6 +1905,107 @@ int main (int argc, char** argv)
 
                 envHandle->onDrop (SrcEnv1, e);   // same route again: no duplicate
                 check (juce::roundToInt (v (5, "src")) == SrcNone, "dropping the same route twice does not duplicate it");
+            }
+        }
+
+        // OSC 2 tab: the Osc 3 link card (sync + x-mod) beside the wave display
+        {
+            TabBar* oscTabs = nullptr;
+            std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+            {
+                if (auto* t = dynamic_cast<TabBar*> (&c); t != nullptr && oscTabs == nullptr)
+                    oscTabs = t;   // the first tab bar added is the oscillator one
+                for (auto* ch : c.getChildren()) find (*ch);
+            };
+            find (*editor);
+            check (oscTabs != nullptr, "found the oscillator tabs");
+            if (oscTabs != nullptr)
+            {
+                setParam (proc, ParamIDs::oscSync, 1.0f);
+                setParam (proc, ParamIDs::oscXMod, 0.4f);
+                oscTabs->setSelected (1);
+                auto oscImage = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+                juce::File oscOut (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getSiblingFile ("aptum_osc2.png"));
+                oscOut.deleteFile();
+                juce::FileOutputStream oscStream (oscOut);
+                juce::PNGImageFormat().writeImageToStream (oscImage, oscStream);
+                oscTabs->setSelected (0);
+                setParam (proc, ParamIDs::oscSync, 0.0f);
+                setParam (proc, ParamIDs::oscXMod, 0.0f);
+            }
+        }
+
+        // ARP tab: switch the matrix card over and snapshot it
+        {
+            TabBar* matrixTabs = nullptr;
+            ArpPanel* arpPanel = nullptr;
+            std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+            {
+                if (auto* t = dynamic_cast<TabBar*> (&c))
+                    matrixTabs = t;   // the last tab bar added is the matrix / arp one
+                if (auto* a = dynamic_cast<ArpPanel*> (&c)) arpPanel = a;
+                for (auto* ch : c.getChildren()) find (*ch);
+            };
+            find (*editor);
+            check (matrixTabs != nullptr && arpPanel != nullptr && ! arpPanel->isVisible(), "arp panel exists, hidden behind the matrix");
+            if (matrixTabs != nullptr && arpPanel != nullptr)
+            {
+                setParam (proc, ParamIDs::arpOn, 1.0f);
+                matrixTabs->setSelected (1);
+                check (arpPanel->isVisible(), "ARP tab shows the arp panel");
+                auto arpImage = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+                juce::File arpOut (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getSiblingFile ("aptum_arp.png"));
+                arpOut.deleteFile();
+                juce::FileOutputStream arpStream (arpOut);
+                juce::PNGImageFormat().writeImageToStream (arpImage, arpStream);
+                matrixTabs->setSelected (0);
+                setParam (proc, ParamIDs::arpOn, 0.0f);
+            }
+        }
+
+        // FX toggle: the rack replaces the whole second row; swapping cards swaps their parameters
+        {
+            FxToggle* toggle = nullptr;
+            FxPanel* fxPanel = nullptr;
+            FilterCard* filterCard = nullptr;
+            std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+            {
+                if (auto* t = dynamic_cast<FxToggle*> (&c)) toggle = t;
+                if (auto* f = dynamic_cast<FxPanel*> (&c)) fxPanel = f;
+                if (auto* f = dynamic_cast<FilterCard*> (&c); f != nullptr && filterCard == nullptr) filterCard = f;
+                for (auto* ch : c.getChildren()) find (*ch);
+            };
+            find (*editor);
+            check (toggle != nullptr && fxPanel != nullptr && ! fxPanel->isVisible(), "FX toggle exists, rack hidden by default");
+            if (toggle != nullptr && fxPanel != nullptr && filterCard != nullptr)
+            {
+                toggle->setToggleState (true, juce::dontSendNotification);
+                toggle->onClick();
+                check (fxPanel->isVisible() && ! filterCard->isVisible(), "FX toggle swaps the second row for the rack");
+
+                auto fv = [&proc] (int s, const char* key) { return proc.apvts.getRawParameterValue (ParamIDs::fxID (s, key))->load(); };
+                setParam (proc, ParamIDs::fxID (0, "on").toRawUTF8(), 1.0f);
+                setParam (proc, ParamIDs::fxID (4, "on").toRawUTF8(), 1.0f);
+                setParam (proc, ParamIDs::fxID (5, "on").toRawUTF8(), 1.0f);
+                setParam (proc, ParamIDs::fxID (5, "mode").toRawUTF8(), (float) ReverbHall);
+                setParam (proc, ParamIDs::fxID (3, "type").toRawUTF8(), (float) FxNone);
+
+                const float type0 = fv (0, "type"), type5 = fv (5, "type"), p1of5 = fv (5, "p1");
+                fxPanel->swapSlots (0, 5);
+                check (juce::exactlyEqual (fv (0, "type"), type5) && juce::exactlyEqual (fv (5, "type"), type0)
+                       && std::abs (fv (0, "p1") - p1of5) < 1e-6f && juce::roundToInt (fv (0, "mode")) == ReverbHall,
+                       "swapping FX cards swaps type, mode and knob values");
+                fxPanel->swapSlots (0, 5);
+
+                auto fxImage = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+                juce::File fxOut (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getSiblingFile ("aptum_fx.png"));
+                fxOut.deleteFile();
+                juce::FileOutputStream fxStream (fxOut);
+                juce::PNGImageFormat().writeImageToStream (fxImage, fxStream);
+
+                toggle->setToggleState (false, juce::dontSendNotification);
+                toggle->onClick();
+                check (! fxPanel->isVisible() && filterCard->isVisible(), "FX toggle off restores filters / voicing / matrix");
             }
         }
 

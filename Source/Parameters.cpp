@@ -1,5 +1,7 @@
 #include "Parameters.h"
 #include "dsp/AnalogModels.h"
+#include "dsp/Arpeggiator.h"
+#include "dsp/FxTypes.h"
 #include "dsp/Lfo.h"
 #include "dsp/ModMatrix.h"
 
@@ -125,6 +127,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         layout.add (std::make_unique<juce::AudioParameterChoice> (id ("out"), name + "Output", outNames, 0));
     }
 
+    layout.add (std::make_unique<juce::AudioParameterBool> (pid (oscSync), "Osc2 Sync to Osc3", false));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (pid (oscXMod), "Osc2 X-Mod from Osc3",
+                                                             Range (0.0f, 1.0f), 0.0f, percentAttr()));
+
     // Subs are locked to osc 1 but each picks its own amp envelope
     for (int i = 0; i < numSubs; ++i)
     {
@@ -244,7 +250,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         layout.add (std::make_unique<juce::AudioParameterChoice> (pid (filterRouting), "Filter 2/3 Routing",
                                                                   juce::StringArray { "Series", "Parallel" }, RoutingSerial));
 
-        // Modulation matrix: 16 slots of source -> destination, amount +-100 %, bipolar switch
+        // Modulation matrix: 16 slots of source -> destination, amount +-100 %, bipolar switch, on/off
         juce::StringArray destNames { "None" };
         for (const auto& d : modDestinations())
             destNames.add (d.fullName());
@@ -257,6 +263,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             layout.add (std::make_unique<juce::AudioParameterChoice> (id ("dst"), name + "Destination", destNames, 0));
             layout.add (std::make_unique<juce::AudioParameterFloat> (id ("amt"), name + "Amount", Range (-1.0f, 1.0f), 0.0f, signedPercent));
             layout.add (std::make_unique<juce::AudioParameterBool> (id ("bipolar"), name + "Bipolar", false));
+            layout.add (std::make_unique<juce::AudioParameterBool> (id ("on"), name + "On", true));
         }
     }
 
@@ -305,6 +312,47 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         layout.add (std::make_unique<juce::AudioParameterFloat> (pid (glideTime), "Glide", glideRange, 80.0f,
             Attr().withStringFromValueFunction ([] (float ms, int) { return ms < 1.0f ? juce::String ("Off") : (ms < 1000.0f ? juce::String (juce::roundToInt (ms)) + " ms" : juce::String (ms / 1000.0f, 2) + " s"); })));
         layout.add (std::make_unique<juce::AudioParameterBool> (pid (glideAlways), "Glide Always", false));
+    }
+
+    // Arpeggiator
+    {
+        juce::StringArray rates;
+        for (const auto& r : arpRates)
+            rates.add (r.name);
+
+        layout.add (std::make_unique<juce::AudioParameterBool> (pid (arpOn), "Arp On", false));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (pid (arpMode), "Arp Mode",
+            juce::StringArray { "Up", "Down", "Up / Down", "Down / Up", "Up & Down", "Converge", "Diverge", "As Played", "Random", "Chord" }, ArpUp));
+        layout.add (std::make_unique<juce::AudioParameterInt> (pid (arpOctaves), "Arp Octaves", 1, 4, 1,
+            juce::AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return juce::String (v) + " oct"; })));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (pid (arpRate), "Arp Rate", rates, arpDefaultRate));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (pid (arpGate), "Arp Gate", Range (0.05f, 1.0f), 0.5f, percentAttr()));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (pid (arpSwing), "Arp Swing", Range (0.0f, 1.0f), 0.0f,
+            Attr().withStringFromValueFunction ([] (float v, int) { return v < 0.005f ? juce::String ("Off") : juce::String (juce::roundToInt (50.0f + v * 25.0f)) + " %"; })));
+        layout.add (std::make_unique<juce::AudioParameterInt> (pid (arpRepeats), "Arp Repeats", 1, 4, 1,
+            juce::AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return juce::String (v) + "x"; })));
+        layout.add (std::make_unique<juce::AudioParameterBool> (pid (arpLatch), "Arp Latch", false));
+        layout.add (std::make_unique<juce::AudioParameterInt> (pid (arpVelocity), "Arp Velocity", 0, 127, 0,
+            juce::AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return v == 0 ? juce::String ("Played") : juce::String (v); })));
+    }
+
+    // FX: six serial slots, all off by default
+    {
+        const int defaultTypes[numFxSlots] { FxChorus, FxPhaser, FxFlanger, FxTremolo, FxDelay, FxReverb };
+        for (int s = 0; s < numFxSlots; ++s)
+        {
+            const juce::String name = "FX" + juce::String (s + 1) + " ";
+            auto id = [s] (const juce::String& key) { return pid (fxID (s, key)); };
+            const auto& info = fxInfo (defaultTypes[s]);
+
+            layout.add (std::make_unique<juce::AudioParameterChoice> (id ("type"), name + "Type", fxTypeNames(), defaultTypes[s]));
+            layout.add (std::make_unique<juce::AudioParameterBool> (id ("on"), name + "On", false));
+            layout.add (std::make_unique<juce::AudioParameterInt> (id ("mode"), name + "Mode", 0, 3, info.defaultMode));
+            layout.add (std::make_unique<juce::AudioParameterFloat> (id ("mix"), name + "Mix", Range (0.0f, 1.0f), info.defaultMix, percentAttr()));
+            for (int k = 0; k < numFxParams; ++k)
+                layout.add (std::make_unique<juce::AudioParameterFloat> (id ("p" + juce::String (k + 1)), name + "Param " + juce::String (k + 1),
+                                                                         Range (0.0f, 1.0f), info.defaults[(size_t) k], percentAttr()));
+        }
     }
 
     layout.add (std::make_unique<juce::AudioParameterFloat> (pid (masterGain), "Master Gain",

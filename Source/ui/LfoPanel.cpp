@@ -102,10 +102,16 @@ void LfoDisplay::timerCallback()
     const float p = context.uiLfoPhase[(size_t) index].load (std::memory_order_relaxed);
 
     static_assert (std::tuple_size_v<decltype (voicePhases)> == ModContext::maxUiVoices);
+    std::array<float, ModContext::maxUiVoices> phases {};
+    for (size_t k = 0; k < phases.size(); ++k)
+        phases[k] = context.uiVoiceLfoPhase[(size_t) index][k].load (std::memory_order_relaxed);
+
+    // Only the last few notes played; more dots just becomes a mess
+    const auto keep = context.newestVoices (phases, ModContext::maxDrawnVoices);
     bool voicesChanged = false;
     for (size_t k = 0; k < voicePhases.size(); ++k)
     {
-        const float vp = context.uiVoiceLfoPhase[(size_t) index][k].load (std::memory_order_relaxed);
+        const float vp = keep[k] ? phases[k] : -1.0f;
         voicesChanged = voicesChanged || ! juce::exactlyEqual (vp, voicePhases[k]);
         voicePhases[k] = vp;
     }
@@ -114,7 +120,8 @@ void LfoDisplay::timerCallback()
     bool isWired = false;
     for (int m = 0; m < numModSlots && ! isWired; ++m)
         isWired = juce::roundToInt (state.getRawParameterValue (ParamIDs::modID (m, "src"))->load()) == SrcLfo1 + index
-               && juce::roundToInt (state.getRawParameterValue (ParamIDs::modID (m, "dst"))->load()) > 0;
+               && juce::roundToInt (state.getRawParameterValue (ParamIDs::modID (m, "dst"))->load()) > 0
+               && state.getRawParameterValue (ParamIDs::modID (m, "on"))->load() > 0.5f;
 
     if (now != last || ! juce::exactlyEqual (p, livePhase) || voicesChanged || isWired != wired)
     {

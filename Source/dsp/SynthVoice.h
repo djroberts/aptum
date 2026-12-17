@@ -9,6 +9,7 @@
 #include "ModMatrix.h"
 #include "Envelope.h"
 #include "Noise.h"
+#include "Halfband.h"
 
 namespace aptum
 {
@@ -75,6 +76,19 @@ private:
     std::array<Envelope, numEnvs> envs;
     std::array<std::vector<float>, numEnvs> envBuf;   // per-chunk envelope values
     std::array<SubSettings, numSubs> noSubs {};       // Osc 2/3 have no subs
+
+    // Osc 3 -> Osc 2 link: once sync / x-mod is used during a note, both render 8x oversampled
+    // (exponential cross mod spreads sidebands far past Nyquist) until the next note
+    // (switching back mid-note would jump by the decimator's delay). Decimated by cascaded 2x halfbands.
+    static constexpr int linkDecimStages = 3;
+    static constexpr int linkOversample = 1 << linkDecimStages;
+    static_assert (modBlock * linkOversample <= Osc1::LinkBuffer::maxSamples, "link buffer holds one oversampled mod block");
+    static bool linkUsed (const SynthSettings& s) noexcept { return s.link.sync || s.link.xmod > 0.0f; }
+    void resetLink() noexcept;
+    bool linkOversampled = false;
+    Osc1::LinkBuffer linkBuffer;
+    std::array<std::array<Halfband2x, linkDecimStages>, 4> linkDecimators;   // Osc 2 L/R, Osc 3 L/R; stage 0 = highest rate
+    std::array<std::array<float, Osc1::LinkBuffer::maxSamples>, 4> linkScratch {};
     NoiseGen noise;
     juce::AudioBuffer<float> scratch;
 

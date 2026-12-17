@@ -2,8 +2,10 @@
 
 #include "PluginProcessor.h"
 #include "ui/AptumLookAndFeel.h"
+#include "ui/ArpPanel.h"
 #include "ui/EnvPanel.h"
 #include "ui/FilterCard.h"
+#include "ui/FxPanel.h"
 #include "ui/Knob.h"
 #include "ui/LfoPanel.h"
 #include "ui/ModelSelector.h"
@@ -33,6 +35,8 @@ private:
     void showOsc (int index);
     void showEnv (int index);
     void showLfo (int index);
+    void showMatrixOrArp (int index);   // 0 = mod matrix, 1 = arpeggiator
+    void showFx (bool show);            // FX rack in place of the second row
     void drawSectionTitle (juce::Graphics&, juce::Rectangle<int> panel, const juce::String& title,
                            const juce::String& subtitle, juce::Colour accent) const;
 
@@ -60,6 +64,11 @@ private:
     juce::Rectangle<int> routingLabelArea;
 
     aptum::ModMatrixPanel matrix;
+    aptum::ArpPanel arpPanel;
+    aptum::TabBar matrixTabs;
+
+    aptum::FxPanel fxPanel;
+    aptum::FxToggle fxToggle;
 
     aptum::Knob master;
     juce::MidiKeyboardComponent keyboard;
@@ -68,7 +77,7 @@ private:
 
     std::vector<std::pair<aptum::Knob*, int>> knobDests;   // every modulatable knob and its destination
 
-    juce::Rectangle<int> headerArea, subPanel, noiseArea, oscArea, envArea, lfoArea, filterPanel, voicingArea, matrixArea, keyboardPanel;
+    juce::Rectangle<int> headerArea, subPanel, noiseArea, oscArea, envArea, lfoArea, filterPanel, voicingArea, matrixArea, fxArea, keyboardPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AptumMainView)
 };
@@ -82,6 +91,8 @@ public:
     void resized() override;
 
 private:
+    AptumAudioProcessor& processorRef;
+    bool restoringSize = true;   // ignore resizes from construction until the saved size is applied
     aptum::AptumLookAndFeel lookAndFeel;
     AptumMainView view;
 

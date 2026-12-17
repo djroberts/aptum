@@ -48,6 +48,10 @@ namespace ParamIDs
         spread, pan, octave, semi, fine, level, model, drift, env (which envelope is this osc's amp env), out (filter 1/2/3 or direct). */
     inline juce::String oscID (int osc, const juce::String& key) { return "osc" + juce::String (osc + 1) + "_" + key; }
 
+    // Osc 3 -> Osc 2 link: hard sync and cross modulation (shown on the Osc 2 tab)
+    inline constexpr const char* oscSync = "osc2_sync";
+    inline constexpr const char* oscXMod = "osc2_xmod";
+
     // Noise (per voice, before the filters)
     inline constexpr const char* noiseOn    = "noise_on";
     inline constexpr const char* noiseType  = "noise_type";
@@ -80,7 +84,7 @@ namespace ParamIDs
     /** LFO parameter ID (lfo 0..3). Keys: shape, rate, sync, division, trigger, mono, phase, delay, fade, smooth, volume. */
     inline juce::String lfoID (int lfo, const juce::String& key) { return "lfo" + juce::String (lfo + 1) + "_" + key; }
 
-    /** Mod matrix slot parameter ID (slot 0..15). Keys: src, dst (0 = none, d + 1 = destination d), amt, bipolar. */
+    /** Mod matrix slot parameter ID (slot 0..15). Keys: src, dst (0 = none, d + 1 = destination d), amt, bipolar, on. */
     inline juce::String modID (int slot, const juce::String& key) { return "mod" + juce::String (slot + 1) + "_" + key; }
 
     /** Filters 2 and 3: series (F1 -> F2 -> F3) or parallel (F1 -> F2 + F3). */
@@ -91,6 +95,22 @@ namespace ParamIDs
     inline constexpr const char* glideTime   = "voice_glide";
     inline constexpr const char* glideAlways = "voice_glide_always";
 
+    // Arpeggiator
+    inline constexpr const char* arpOn       = "arp_on";
+    inline constexpr const char* arpMode     = "arp_mode";
+    inline constexpr const char* arpOctaves  = "arp_octaves";
+    inline constexpr const char* arpRate     = "arp_rate";
+    inline constexpr const char* arpGate     = "arp_gate";
+    inline constexpr const char* arpSwing    = "arp_swing";
+    inline constexpr const char* arpRepeats  = "arp_repeats";
+    inline constexpr const char* arpLatch    = "arp_latch";
+    inline constexpr const char* arpVelocity = "arp_velocity";
+
+    /** FX slot parameter ID (slot 0..5), e.g. fxID (0, "type") -> "fx1_type".
+        Keys: type, on, mode, mix, p1..p4 (generic 0..1, meaning depends on the type - see dsp/FxTypes.h). */
+    inline juce::String fxID (int slot, const juce::String& key) { return "fx" + juce::String (slot + 1) + "_" + key; }
+    inline const juce::StringArray fxKeys { "type", "on", "mode", "mix", "p1", "p2", "p3", "p4" };
+
     // Master
     inline constexpr const char* masterGain  = "master_gain";
 }
@@ -100,7 +120,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 /** Display names of aptum::FilterType, in enum order. */
 inline juce::StringArray filterTypeNames()
 {
-    return { "Juno LP", "Juno HP", "LP 12", "LP 18", "LP 24", "BP 12", "BP 18", "BP 24", "HP 12", "HP 18", "HP 24" };
+    return { "Juno LP", "Juno HP", "LP 12", "LP 18", "LP 24", "BP 12", "BP 18", "BP 24", "HP 12", "HP 18", "HP 24",
+             "JP-4 LP", "JP-6 LP", "JP-6 BP", "JP-6 HP", "JP-8 LP 12", "JP-8 LP 24",
+             "SEM LP", "SEM BP", "SEM Notch", "SEM HP", "MS-20 LP", "MS-20 HP",
+             "Moog LP 24", "Moog LP 12", "Moog BP", "Moog HP",
+             "Steiner LP", "Steiner BP", "Steiner HP" };
 }
 
 } // namespace aptum

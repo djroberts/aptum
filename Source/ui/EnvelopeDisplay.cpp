@@ -28,14 +28,18 @@ void EnvelopeDisplay::timerCallback()
     for (size_t i = 0; i < now.size(); ++i)
         now[i] = state.getRawParameterValue (ParamIDs::envID (envIndex, envKeys[i]))->load();
 
+    std::array<float, ModContext::maxUiVoices> pos {};
+    for (size_t v = 0; v < pos.size(); ++v)
+        pos[v] = context.uiVoiceEnvPos[(size_t) envIndex][v].load (std::memory_order_relaxed);
+
+    // Only the last few notes played; more dots just becomes a mess
+    const auto keep = context.newestVoices (pos, ModContext::maxDrawnVoices);
     bool voicesChanged = false;
-    for (size_t v = 0; v < voicePos.size(); ++v)
+    for (size_t v = 0; v < pos.size(); ++v)
     {
-        const float p = context.uiVoiceEnvPos[(size_t) envIndex][v].load (std::memory_order_relaxed);
-        const float l = p < 0.0f ? 0.0f : context.uiVoiceEnvLevel[(size_t) envIndex][v].load (std::memory_order_relaxed);
-        voicesChanged = voicesChanged || ! juce::exactlyEqual (p, voicePos[v]) || ! juce::exactlyEqual (l, voiceLevel[v]);
+        const float p = keep[v] ? pos[v] : -1.0f;
+        voicesChanged = voicesChanged || ! juce::exactlyEqual (p, voicePos[v]);
         voicePos[v] = p;
-        voiceLevel[v] = l;
     }
 
     if (now != last || voicesChanged)
@@ -116,8 +120,16 @@ void EnvelopeDisplay::paint (juce::Graphics& g)
         g.drawEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (pt), 2.2f);
     }
 
-    // Voices: one dot per sounding note at its stage position and real level
-    // (a note released before reaching sustain releases from a lower level than drawn)
+    // Voices: one dot per recent note at its stage position, always on the drawn line
+    // (a note released before reaching sustain is shown on the drawn release curve)
+    auto lineLevel = [&] (float p)
+    {
+        if (p < 1.0f) return stageLevel (0.0f, 1.0f, ca, p);
+        if (p < 2.0f) return stageLevel (1.0f, s, cd, p - 1.0f);
+        if (p < 3.0f) return s;
+        return stageLevel (s, 0.0f, cr, juce::jmin (1.0f, p - 3.0f));
+    };
+
     std::array<juce::Point<float>, ModContext::maxUiVoices> drawn;
     size_t numDrawn = 0;
     for (size_t v = 0; v < voicePos.size(); ++v)
@@ -132,7 +144,7 @@ void EnvelopeDisplay::paint (juce::Graphics& g)
         else if (p < 3.0f) x = xD + (xS - xD) * 0.5f;
         else               x = xS + (xR - xS) * juce::jmin (1.0f, p - 3.0f);
 
-        const juce::Point<float> pt (x, yFor (juce::jlimit (0.0f, 1.0f, voiceLevel[v])));
+        const juce::Point<float> pt (x, yFor (juce::jlimit (0.0f, 1.0f, lineLevel (p))));
         if (std::any_of (drawn.begin(), drawn.begin() + (std::ptrdiff_t) numDrawn,
                          [pt] (juce::Point<float> o) { return o.getDistanceFrom (pt) < 3.0f; }))
             continue;

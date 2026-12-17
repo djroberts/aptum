@@ -7,6 +7,8 @@
 #include "dsp/Lfo.h"
 #include "dsp/ModMatrix.h"
 #include "dsp/AptumSynth.h"
+#include "dsp/Arpeggiator.h"
+#include "dsp/Effects.h"
 
 class AptumAudioProcessor final : public juce::AudioProcessor
 {
@@ -29,7 +31,7 @@ public:
     bool acceptsMidi() const override  { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override;
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -53,7 +55,16 @@ public:
         return bank;
     }
 
+    /** The arpeggiator (UI reads the note it is playing). */
+    const aptum::Arpeggiator& getArp() const noexcept { return arp; }
+
+    /** Last editor width chosen by the user (0 = none yet). Saved with the plugin state. */
+    int getEditorWidth() const noexcept       { return editorWidth.load (std::memory_order_relaxed); }
+    void setEditorWidth (int w) noexcept      { editorWidth.store (w, std::memory_order_relaxed); }
+
 private:
+    std::atomic<int> editorWidth { 0 };
+
     void updateSettings();
     void scanMidi (const juce::MidiBuffer&, int numSamples);
     void renderMonoLfos (int numSamples);
@@ -77,6 +88,8 @@ private:
             std::atomic<float>* env = nullptr;
             std::atomic<float>* out = nullptr;
         };
+        std::atomic<float>* oscSync = nullptr;
+        std::atomic<float>* oscXMod = nullptr;
         struct Sub { std::atomic<float>* on {}; std::atomic<float>* wave {}; std::atomic<float>* level {};
                      std::atomic<float>* phase {}; std::atomic<float>* width {}; std::atomic<float>* model {};
                      std::atomic<float>* env {}; std::atomic<float>* pan {}; std::atomic<float>* octave {}; std::atomic<float>* out {}; };
@@ -95,7 +108,7 @@ private:
         struct Lfo { std::atomic<float>* shape {}; std::atomic<float>* rate {}; std::atomic<float>* sync {}; std::atomic<float>* division {};
                      std::atomic<float>* trigger {}; std::atomic<float>* mono {}; std::atomic<float>* phase {}; std::atomic<float>* delay {};
                      std::atomic<float>* fade {}; std::atomic<float>* smooth {}; std::atomic<float>* volume {}; };
-        struct Mod { std::atomic<float>* src {}; std::atomic<float>* dst {}; std::atomic<float>* amt {}; std::atomic<float>* bipolar {}; };
+        struct Mod { std::atomic<float>* src {}; std::atomic<float>* dst {}; std::atomic<float>* amt {}; std::atomic<float>* bipolar {}; std::atomic<float>* on {}; };
         std::array<Lfo, aptum::numLfos> lfos {};
         std::array<Mod, aptum::numModSlots> mods {};
         std::array<Filter, aptum::numFilters> filters {};
@@ -104,7 +117,19 @@ private:
         std::atomic<float>* glideTime = nullptr;
         std::atomic<float>* glideAlways = nullptr;
         std::atomic<float>* masterGain = nullptr;
+        struct Arp { std::atomic<float>* on {}; std::atomic<float>* mode {}; std::atomic<float>* octaves {}; std::atomic<float>* rate {};
+                     std::atomic<float>* gate {}; std::atomic<float>* swing {}; std::atomic<float>* repeats {}; std::atomic<float>* latch {};
+                     std::atomic<float>* velocity {}; } arp;
+        struct Fx { std::atomic<float>* type {}; std::atomic<float>* on {}; std::atomic<float>* mode {}; std::atomic<float>* mix {};
+                    std::array<std::atomic<float>*, aptum::numFxParams> p {}; };
+        std::array<Fx, aptum::numFxSlots> fx {};
     } raw;
+
+    std::array<aptum::FxSlotSettings, aptum::numFxSlots> fxSettings() const;
+    aptum::FxRack fxRack;
+
+    aptum::Arpeggiator arp;
+    aptum::ArpSettings arpSettings() const;
 
     aptum::SynthSettings settings;
     std::shared_ptr<const aptum::AnalogBank> bank;

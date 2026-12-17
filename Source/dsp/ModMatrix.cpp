@@ -110,6 +110,17 @@ namespace
             lfoKnob ("volume", "Volume", DestField::LfoVolume);
         }
 
+        add (ParamIDs::oscXMod, "Osc 2", "X-Mod", DestField::OscXMod, 1);
+
+        // Continuous (unstepped) pitch sweep with no knob, e.g. for sweeping a hard-synced slave:
+        // 100 % amount = 4 octaves (span 48 semis, overshoot allows the full +-48 from the centre)
+        for (int o = 0; o < numOscs; ++o)
+        {
+            auto* sweep = add ({}, "Osc " + juce::String (o + 1), "Pitch Sweep", DestField::OscSweep, o);
+            sweep->virtualMin = -24.0f; sweep->virtualMax = 24.0f;
+            sweep->overshoot = true;
+        }
+
         return d;
     }
 }
@@ -154,7 +165,8 @@ void applyModDest (const ModDest& d, float v, float base, SynthSettings& s, Voic
     const auto i = (size_t) d.index;
     switch (d.field)
     {
-        case DestField::OscPitch:      x.pitchSemis[i] = v; break;
+        case DestField::OscPitch:      x.pitchSemis[i] += v; break;
+        case DestField::OscSweep:      x.pitchSemis[i] += v; break;
         case DestField::OscFine:       s.osc[i].pitchSemis += (v - base) / 100.0f; break;   // fine is folded into pitchSemis
         case DestField::OscLevel:      s.osc[i].level = v; break;
         case DestField::OscWaveLevel:  s.osc[i].waveLevel[(size_t) d.wave] = v; break;
@@ -197,6 +209,8 @@ void applyModDest (const ModDest& d, float v, float base, SynthSettings& s, Voic
         case DestField::LfoFade:   s.lfos[i].fade = v * 0.001f; break;
         case DestField::LfoSmooth: s.lfos[i].smooth = v; break;
         case DestField::LfoVolume: s.lfos[i].volume = v; break;
+
+        case DestField::OscXMod:   s.link.xmod = v; break;
     }
 }
 

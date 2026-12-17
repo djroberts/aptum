@@ -3,6 +3,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "SynthSettings.h"
 #include "AnalogBank.h"
+#include "MinBlep.h"
 #include <array>
 
 namespace aptum
@@ -27,11 +28,35 @@ namespace aptum
 
     Waveforms come from AnalogBank: per analog model, per half-octave band, crossfaded
     between the two bands around each voice's frequency. Osc 1 and each sub have their own model.
+
+    Oscillator link (Osc 3 -> Osc 2, see renderLinked)
+    --------------------------------------------------
+    The master writes its base clock's wrap times (sub-sample exact) and its waveform into a
+    LinkBuffer; the slave reads them in the same chunk. Sync resets every slave unison voice
+    (and its base clock) at the master's wrap, with a minBLEP correction of the measured step
+    height, so it works for any model / wave mix. Cross mod scales every slave voice's
+    frequency by 2^(depth * xmodOctaves * m) (exponential, like the Jupiter-8); the slave's
+    tables then follow its instantaneous frequency per sample. Both run at 2x the sample rate;
+    the caller decimates.
 */
 class Osc1
 {
 public:
     static constexpr int maxUnison = 7;
+
+    /** Cross mod, Jupiter-8 style: the master's waveform drives the slave's exponential (V/oct)
+        input. In "10 V" units saw and pulse are unipolar (0..1: pitch only goes up), sine and
+        tri bipolar (+-0.5). Depth 1 = xmodOctaves per unit (JP-8 calibration: +10 V square ->
+        +3 octaves at half depth). */
+    static constexpr double xmodOctaves = 6.0;
+
+    /** Master -> slave data for one chunk (rendered at the oversampled rate). */
+    struct LinkBuffer
+    {
+        static constexpr int maxSamples = 256;   // one mod block (32) at 8x
+        std::array<float, maxSamples> mod {};      // master waveform (pre level / envelope), "10 V" units (see xmodOctaves)
+        std::array<float, maxSamples> wrapAt {};   // -1 = no master wrap in [n, n+1), else t in (0, 1]
+    };
 
     Osc1();
 
@@ -48,12 +73,32 @@ public:
                  const float* oscEnv = nullptr, std::array<const float*, numSubs> subEnv = {},
                  std::array<float*, numSubs> subLeft = {}, std::array<float*, numSubs> subRight = {}) noexcept;
 
+    /** Linked render (no subs, no envelope) at `oversample` x the prepared rate: numSamples are
+        oversampled samples (<= LinkBuffer::maxSamples). Master: pass linkOut (its clock keeps
+        running even when silent). Slave: pass linkIn + sync / xmod depth. */
+    void renderLinked (const Osc1Settings& osc, double noteHz, int oversample, float* left, float* right, int numSamples,
+                       LinkBuffer* linkOut, const LinkBuffer* linkIn, bool sync, float xmod) noexcept;
+
     /** Exposed for tests: current base accumulator phase and wrap counter (0..7). */
     double getBasePhase() const noexcept { return basePhase; }
     int getBaseCycle() const noexcept    { return baseCycle; }
 
 private:
+    void renderImpl (const Osc1Settings& osc, const std::array<SubSettings, numSubs>& subs,
+                     double noteHz, int oversample, float* left, float* right, int numSamples,
+                     const float* oscEnv, std::array<const float*, numSubs> subEnv,
+                     std::array<float*, numSubs> subLeft, std::array<float*, numSubs> subRight,
+                     LinkBuffer* linkOut, const LinkBuffer* linkIn, bool sync, float xmod) noexcept;
+
     double sampleRate = 44100.0;
+    double smootherRate = 0.0;   // rate the smoothers are currently timed for
+    void setSmootherRate (double rate) noexcept;
+
+    // Sync corrections (minBLEP + landing fixes) for the coming samples, per unison voice (ring, shared position)
+    static constexpr int blepRingSize = 32;
+    std::array<std::array<float, blepRingSize>, maxUnison> blepRing {};
+    int blepPos = 0;
+    juce::SmoothedValue<float> xmodDepth;
     const AnalogBank* bank = nullptr;
 
     // Fixed per-unison-voice pitch tolerance (-1..1), scaled by drift. Centre voice has none (locked to subs).

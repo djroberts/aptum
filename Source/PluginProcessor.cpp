@@ -47,6 +47,9 @@ AptumAudioProcessor::AptumAudioProcessor()
         r.out    = osc ("out");
     }
 
+    raw.oscSync = get (ParamIDs::oscSync);
+    raw.oscXMod = get (ParamIDs::oscXMod);
+
     for (size_t i = 0; i < (size_t) numSubs; ++i)
         raw.subs[i] = { get (sub[i].on), get (sub[i].wave), get (sub[i].level), get (sub[i].phase),
                         get (sub[i].width), get (sub[i].model), get (sub[i].env), get (sub[i].pan), get (sub[i].octave), get (sub[i].out) };
@@ -79,7 +82,7 @@ AptumAudioProcessor::AptumAudioProcessor()
     for (int m = 0; m < numModSlots; ++m)
     {
         auto mp = [&] (const char* key) { return get (modID (m, key).toRawUTF8()); };
-        raw.mods[(size_t) m] = { mp ("src"), mp ("dst"), mp ("amt"), mp ("bipolar") };
+        raw.mods[(size_t) m] = { mp ("src"), mp ("dst"), mp ("amt"), mp ("bipolar"), mp ("on") };
     }
 
     // Destination ranges: real destinations use their knob's range, virtual ones a linear range
@@ -103,6 +106,17 @@ AptumAudioProcessor::AptumAudioProcessor()
     raw.glideTime = get (ParamIDs::glideTime);
     raw.glideAlways = get (ParamIDs::glideAlways);
     raw.masterGain = get (ParamIDs::masterGain);   // qualified: member `masterGain` would shadow it
+    raw.arp = { get (ParamIDs::arpOn), get (ParamIDs::arpMode), get (ParamIDs::arpOctaves), get (ParamIDs::arpRate),
+                get (ParamIDs::arpGate), get (ParamIDs::arpSwing), get (ParamIDs::arpRepeats), get (ParamIDs::arpLatch),
+                get (ParamIDs::arpVelocity) };
+    for (int s = 0; s < numFxSlots; ++s)
+    {
+        auto fp = [&] (const juce::String& key) { return get (fxID (s, key).toRawUTF8()); };
+        auto& r = raw.fx[(size_t) s];
+        r.type = fp ("type"); r.on = fp ("on"); r.mode = fp ("mode"); r.mix = fp ("mix");
+        for (int k = 0; k < numFxParams; ++k)
+            r.p[(size_t) k] = fp ("p" + juce::String (k + 1));
+    }
 
     // Build tables up front (never on the audio thread). Rebuilt for the real rate in prepareToPlay.
     bank = AnalogBank::forSampleRate (48000.0);
@@ -148,6 +162,8 @@ void AptumAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     noteOnSamples.reserve (256);
     noteOnFromSilence.reserve (256);
 
+    arp.prepare (sampleRate);
+    fxRack.prepare (sampleRate);
     masterGain.reset (sampleRate, 0.03);
     masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (raw.masterGain->load()));
     keyboardState.reset();
@@ -182,6 +198,9 @@ void AptumAudioProcessor::updateSettings()
         o.ampEnv      = envIndex (r.env);
         o.output      = outIndex (r.out);
     }
+
+    settings.link.sync = raw.oscSync->load() > 0.5f;
+    settings.link.xmod = raw.oscXMod->load();
 
     for (size_t i = 0; i < (size_t) numSubs; ++i)
     {
@@ -272,6 +291,7 @@ void AptumAudioProcessor::updateSettings()
         s.dest    = juce::jlimit (0, numDests, juce::roundToInt (r.dst->load())) - 1;
         s.amount  = r.amt->load();
         s.bipolar = r.bipolar->load() > 0.5f;
+        s.enabled = r.on->load() > 0.5f;
     }
 
     // Knob positions of every destination (normalised + plain) for the voices
@@ -312,6 +332,9 @@ void AptumAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             hostPpq = pos->getPpqPosition().orFallback (0.0);
         }
 
+    // Arpeggiator rewrites the notes before anything else sees them (LFO retrigger follows the arp)
+    arp.process (midi, numSamples, arpSettings(), hostBpm, hostPlaying, hostPpq);
+
     scanMidi (midi, numSamples);
     updateSettings();
     renderMonoLfos (numSamples);
@@ -340,8 +363,48 @@ void AptumAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 modContext->uiLfoPhase[l].store (-1.0f, std::memory_order_relaxed);
     }
 
+    fxRack.process (buffer, fxSettings(), hostBpm);
+
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (raw.masterGain->load()));
     masterGain.applyGain (buffer, numSamples);
+}
+
+std::array<FxSlotSettings, numFxSlots> AptumAudioProcessor::fxSettings() const
+{
+    std::array<FxSlotSettings, numFxSlots> out;
+    for (size_t s = 0; s < (size_t) numFxSlots; ++s)
+    {
+        const auto& r = raw.fx[s];
+        auto& f = out[s];
+        f.type = juce::jlimit (0, NumFxTypes - 1, juce::roundToInt (r.type->load()));
+        f.on   = r.on->load() > 0.5f;
+        f.mode = juce::jlimit (0, 3, juce::roundToInt (r.mode->load()));
+        f.mix  = r.mix->load();
+        for (size_t k = 0; k < (size_t) numFxParams; ++k)
+            f.p[k] = r.p[k]->load();
+    }
+    return out;
+}
+
+double AptumAudioProcessor::getTailLengthSeconds() const
+{
+    return FxRack::anyActive (fxSettings()) ? 12.0 : 0.0;
+}
+
+ArpSettings AptumAudioProcessor::arpSettings() const
+{
+    const auto& r = raw.arp;
+    ArpSettings s;
+    s.on       = r.on->load() > 0.5f;
+    s.mode     = juce::jlimit (0, NumArpModes - 1, juce::roundToInt (r.mode->load()));
+    s.octaves  = juce::jlimit (1, 4, juce::roundToInt (r.octaves->load()));
+    s.rate     = juce::jlimit (0, (int) arpRates.size() - 1, juce::roundToInt (r.rate->load()));
+    s.gate     = r.gate->load();
+    s.swing    = r.swing->load();
+    s.repeats  = juce::jlimit (1, 4, juce::roundToInt (r.repeats->load()));
+    s.latch    = r.latch->load() > 0.5f;
+    s.velocity = juce::jlimit (0, 127, juce::roundToInt (r.velocity->load()));
+    return s;
 }
 
 void AptumAudioProcessor::scanMidi (const juce::MidiBuffer& midi, int)
@@ -450,14 +513,23 @@ juce::AudioProcessorEditor* AptumAudioProcessor::createEditor()
 void AptumAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = apvts.copyState().createXml())
+    {
+        if (const int w = getEditorWidth(); w > 0)
+            xml->setAttribute ("editorWidth", w);
         copyXmlToBinary (*xml, destData);
+    }
 }
 
 void AptumAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
+        {
+            if (const int w = xml->getIntAttribute ("editorWidth", 0); w > 0)
+                setEditorWidth (w);
+            xml->removeAttribute ("editorWidth");
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

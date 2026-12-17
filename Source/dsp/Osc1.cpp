@@ -6,6 +6,8 @@ namespace aptum
 
 namespace
 {
+    const std::array<SubSettings, numSubs> noSubs {};   // all off (linked oscs have no subs)
+
     float targetLevel (const Osc1Settings& s, int wave) noexcept
     {
         return s.waveOn[(size_t) wave] ? s.waveLevel[(size_t) wave] * s.level : 0.0f;
@@ -28,6 +30,69 @@ namespace
         return p - (double) (int) p;
     }
 
+    /** Hard sync landing on a stepped table (saw / pulse-saw: own discontinuity at table phase 0).
+
+        A band-limited table smears its discontinuity over a few samples. If a reset lands inside
+        that transition, playing on from there leaves half a transition, which is not band-limited
+        (the minBLEP alone only reaches ~-53 dB there). So inside the transition zone the table is
+        replaced by its naive ramps (linear extrapolations from just outside the zone), and if the
+        slave crosses the discontinuity right after the reset, that naive jump gets its own minBLEP.
+
+        Adds amp x corrections to `ring` (slot ringPos + 1 + j = j-th sample after the reset, which
+        lies x0 + j samples after it) and returns amp x (naive - table) at the landing point, to be
+        included in the reset step height. */
+    float syncSteppedLanding (const AnalogBank::Pair& table, double q0, double inc, double x0, float amp,
+                              const MinBlep& blep, float* ring, int ringSize, int ringPos) noexcept
+    {
+        constexpr double zoneSamples = 8.0;   // transition half width, render samples (~4 at the base rate)
+        const double e = juce::jmin (0.25, zoneSamples * inc);
+        if (amp == 0.0f || inc <= 0.0 || (q0 >= e && q0 <= 1.0 - e))
+            return 0.0f;
+
+        auto T = [&] (double q) { return (double) table.read (wrap (q)); };
+        constexpr double d = 1.0 / AnalogBank::size;
+        const double slopeAfter  = (T (e + d) - T (e - d)) / (2.0 * d);
+        const double slopeBefore = (T (1.0 - e + d) - T (1.0 - e - d)) / (2.0 * d);
+        const double tAfter = T (e), tBefore = T (1.0 - e);
+        auto naiveAfter  = [&] (double q) { return tAfter + (q - e) * slopeAfter; };            // q in [0, e)
+        auto naiveBefore = [&] (double q) { return tBefore + (q - (1.0 - e)) * slopeBefore; };  // q in (1 - e, 1]
+
+        const bool before = q0 > 1.0 - e;   // landed just before the discontinuity: it is crossed after the reset
+        const double landing  = before ? naiveBefore (q0) - T (q0) : naiveAfter (q0) - T (q0);
+        const double crossing = before ? (1.0 - q0) / inc : -1.0;   // samples after the reset
+        const double jump     = naiveAfter (0.0) - naiveBefore (1.0);
+
+        for (int j = 0; j < ringSize - 1; ++j)
+        {
+            const double x = x0 + j;
+            const double q = q0 + x * inc;
+            double c = 0.0;
+
+            if (! before)
+            {
+                if (q >= e)
+                    break;
+                c = naiveAfter (q) - T (q);
+            }
+            else
+            {
+                if (q < 1.0)
+                    c = naiveBefore (q) - T (q);
+                else if (q - 1.0 < e)
+                    c = naiveAfter (q - 1.0) - T (q - 1.0);
+                else if (x - crossing >= MinBlep::length)
+                    break;
+
+                if (x > crossing)
+                    c += jump * blep.residual (x - crossing);
+            }
+
+            ring[(ringPos + 1 + j) % ringSize] += amp * (float) c;
+        }
+
+        return amp * (float) landing;
+    }
+
     /** Sub phase derived from the base clock: `octaves` down (0..3). */
     double subPhase (double base, int cycle, int octaves) noexcept
     {
@@ -46,17 +111,38 @@ void Osc1::prepare (double newSampleRate, const AnalogBank* newBank)
 {
     sampleRate = newSampleRate;
     bank = newBank;
+    MinBlep::instance();   // build the sync table here, not on the audio thread
+
+    smootherRate = 0.0;
+    setSmootherRate (sampleRate);
+}
+
+void Osc1::setSmootherRate (double rate) noexcept
+{
+    if (rate == smootherRate)
+        return;
+    smootherRate = rate;
+
+    // Smoothers advance once per rendered sample: re-time them for this rate (keeping value and target),
+    // so ramps take paramSmoothingSeconds whether rendering at the base or the oversampled rate
+    auto retime = [rate] (juce::SmoothedValue<float>& v)
+    {
+        const float cur = v.getCurrentValue(), tgt = v.getTargetValue();
+        v.reset (rate, paramSmoothingSeconds);
+        v.setCurrentAndTargetValue (cur);
+        v.setTargetValue (tgt);
+    };
 
     for (auto* group : { &levels, &phaseOffsets })
         for (auto& v : *group)
-            v.reset (sampleRate, paramSmoothingSeconds);
+            retime (v);
 
     for (auto* group : { &subLevels, &subPhases, &subWidths, &subPans })
         for (auto& v : *group)
-            v.reset (sampleRate, paramSmoothingSeconds);
+            retime (v);
 
-    for (auto* v : { &pulseWidth, &pan, &spread })
-        v->reset (sampleRate, paramSmoothingSeconds);
+    for (auto* v : { &pulseWidth, &pan, &spread, &xmodDepth })
+        retime (*v);
 }
 
 void Osc1::noteOn (const Osc1Settings& s, const std::array<SubSettings, numSubs>& subs)
@@ -83,6 +169,10 @@ void Osc1::noteOn (const Osc1Settings& s, const std::array<SubSettings, numSubs>
     // Detuned unison voices get random phases so the stack doesn't phase-flam.
     basePhase = 0.0;
     baseCycle = 0;
+    for (auto& r : blepRing)
+        r.fill (0.0f);
+    blepPos = 0;
+    xmodDepth.setCurrentAndTargetValue (-1.0f);   // < 0: snap to the first linked render's depth
 
     for (auto& p : phases)
         p = (double) random.nextFloat();
@@ -93,11 +183,39 @@ void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>
                    const float* oscEnv, std::array<const float*, numSubs> subEnv,
                    std::array<float*, numSubs> subLeft, std::array<float*, numSubs> subRight) noexcept
 {
+    renderImpl (s, subs, noteHz, 1, left, right, numSamples, oscEnv, subEnv, subLeft, subRight, nullptr, nullptr, false, 0.0f);
+}
+
+void Osc1::renderLinked (const Osc1Settings& s, double noteHz, int oversample, float* left, float* right, int numSamples,
+                         LinkBuffer* linkOut, const LinkBuffer* linkIn, bool sync, float xmod) noexcept
+{
+    jassert (numSamples <= LinkBuffer::maxSamples);
+    renderImpl (s, noSubs, noteHz, juce::jmax (1, oversample), left, right, juce::jmin (numSamples, LinkBuffer::maxSamples),
+                nullptr, {}, {}, {}, linkOut, linkIn, sync, xmod);
+}
+
+void Osc1::renderImpl (const Osc1Settings& s, const std::array<SubSettings, numSubs>& subs,
+                       double noteHz, int oversample, float* left, float* right, int numSamples,
+                       const float* oscEnv, std::array<const float*, numSubs> subEnv,
+                       std::array<float*, numSubs> subLeft, std::array<float*, numSubs> subRight,
+                       LinkBuffer* linkOut, const LinkBuffer* linkIn, bool sync, float xmod) noexcept
+{
     using Shape = AnalogBank::Shape;
     using Pair  = AnalogBank::Pair;
 
     if (bank == nullptr)
         return;
+
+    const double rate = sampleRate * oversample;   // the rate this call renders at
+    setSmootherRate (rate);
+
+    if (linkIn != nullptr)
+    {
+        if (xmodDepth.getCurrentValue() < 0.0f)
+            xmodDepth.setCurrentAndTargetValue (xmod);
+        else
+            xmodDepth.setTargetValue (xmod);
+    }
 
     for (size_t w = 0; w < (size_t) NumWaves; ++w)
     {
@@ -138,14 +256,19 @@ void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>
                         || std::any_of (subLevels.begin(), subLevels.end(), active);
 
     // Silent: every accumulator freezes together, so relative phase is preserved.
-    if (! anyActive)
+    // A link master keeps its base clock (and modulator) running: sync / x-mod with Osc 3 muted is the classic patch.
+    if (! anyActive && linkOut == nullptr)
         return;
 
     const int numVoices = juce::jlimit (1, maxUnison, s.unison);
     const int centre    = (numVoices % 2 == 1) ? numVoices / 2 : -1;   // voice that reads the base clock
     const float norm    = 1.0f / std::sqrt ((float) numVoices);
 
-    const double baseInc = juce::jlimit (0.0, 0.49, noteHz / sampleRate);
+    const double baseInc = juce::jlimit (0.0, 0.49, noteHz / rate);
+
+    // Cross mod active this call: the slave's tables then follow its instantaneous pitch per sample
+    const bool xmodActive = linkIn != nullptr && (xmodDepth.getCurrentValue() > 0.0f || xmodDepth.getTargetValue() > 0.0f);
+    constexpr double maxInc = 0.45;   // pitch ceiling under cross mod (cycles per rendered sample)
 
     std::array<double, maxUnison> inc {};
     std::array<Pair, maxUnison> sawT {}, pulseT {}, triT {}, sineT {};
@@ -163,10 +286,10 @@ void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>
         const float tolCents = v == centre ? 0.0f : unisonTolerance[(size_t) v] * s.drift * 3.0f;
         const double hz   = v == centre ? noteHz
                                         : noteHz * std::pow (2.0, (double) (pos * s.detuneCents + tolCents) / 1200.0);
-        inc[(size_t) v]   = v == centre ? baseInc : juce::jlimit (0.0, 0.49, hz / sampleRate);
+        inc[(size_t) v]   = v == centre ? baseInc : juce::jlimit (0.0, 0.49, hz / rate);
 
         // Tables for this voice's own frequency (shape is frequency dependent per model)
-        const auto band = AnalogBank::bandFor (inc[(size_t) v] * sampleRate);
+        const auto band = AnalogBank::bandFor (inc[(size_t) v] * rate);
         sawT[(size_t) v]   = bank->pair (s.model, Shape::Saw, band);
         pulseT[(size_t) v] = bank->pair (s.model, Shape::PulseSaw, band);
         triT[(size_t) v]   = bank->pair (s.model, Shape::Tri, band);
@@ -193,13 +316,40 @@ void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>
         subStepL[i] = (l1 - subGainL[i]) * invN;
         subStepR[i] = (r1 - subGainR[i]) * invN;
 
-        const auto band = AnalogBank::bandFor (baseInc * sampleRate / (double) (1 << juce::jlimit (0, 3, subs[i].octave)));
+        const auto band = AnalogBank::bandFor (baseInc * rate / (double) (1 << juce::jlimit (0, 3, subs[i].octave)));
         const Shape shape = subs[i].wave == SubSine ? Shape::Sine
                           : subs[i].wave == SubTri  ? Shape::Tri
                                                     : Shape::Saw;
         subT[i]      = bank->pair (subs[i].model, shape, band);
         subPulseT[i] = bank->pair (subs[i].model, Shape::PulseSaw, band);
     }
+
+    // Link master: the waveform mix at the base clock (wave on / level, not osc level or envelope),
+    // in JP-8 "10 V" units: saw / pulse 0..1 (unipolar), sine / tri -0.5..0.5; weights normalised
+    // so a single full-level wave has that full swing
+    Pair modSawT {}, modPulseT {}, modSineT {}, modTriT {};
+    std::array<float, NumWaves> modWeight {};
+    if (linkOut != nullptr)
+    {
+        const auto band = AnalogBank::bandFor (baseInc * rate);
+        modSawT   = bank->pair (s.model, Shape::Saw, band);
+        modPulseT = bank->pair (s.model, Shape::PulseSaw, band);
+        modSineT  = bank->pair (s.model, Shape::Sine, band);
+        modTriT   = bank->pair (s.model, Shape::Tri, band);
+
+        float sum = 0.0f;
+        for (size_t w = 0; w < (size_t) NumWaves; ++w)
+        {
+            modWeight[w] = s.waveOn[w] ? juce::jmax (0.0f, s.waveLevel[w]) : 0.0f;
+            sum += modWeight[w];
+        }
+        // Wave levels only set the mix: the JP-8's selected waveform always has its full swing
+        if (sum > 0.0f)
+            for (auto& w : modWeight)
+                w /= sum;
+    }
+
+    const auto& blep = MinBlep::instance();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -217,11 +367,9 @@ void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>
 
         float outL = 0.0f, outR = 0.0f;
 
-        // --- Osc 1 unison stack ---
-        for (int v = 0; v < numVoices; ++v)
+        // Unison voice waveform at phase p (any non-negative value)
+        auto voiceSample = [&] (size_t vi, double p) noexcept
         {
-            const double p = v == centre ? basePhase : phases[(size_t) v];
-            const size_t vi = (size_t) v;
             float sample = 0.0f;
 
             if (saw != 0.0f)
@@ -236,19 +384,72 @@ void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>
 
             if (sine != 0.0f) sample += sine * sineT[vi].read (wrap (p + offSine));
             if (tri  != 0.0f) sample += tri  * triT[vi].read (wrap (p + offTri));
+            return sample;
+        };
 
-            outL += sample * gainL[(size_t) v];
-            outR += sample * gainR[(size_t) v];
-            gainL[(size_t) v] += stepL[(size_t) v];
-            gainR[(size_t) v] += stepR[(size_t) v];
+        // --- Link slave: master wrap in [i, i+1) at fraction t, and frequency modulation ---
+        const float syncT = (linkIn != nullptr && sync) ? linkIn->wrapAt[(size_t) i] : -1.0f;
+        // Exponential cross mod: every voice's frequency x 2^(depth * octaves * m), detune ratios kept
+        const double fmOct = xmodActive ? (double) xmodDepth.getNextValue() * xmodOctaves * (double) linkIn->mod[(size_t) i] : 0.0;
+        const double fmRatio = fmOct != 0.0 ? std::exp2 (fmOct) : 1.0;
+        const double baseIncNow = fmOct != 0.0 ? juce::jmin (maxInc, baseInc * fmRatio) : baseInc;
+
+        // --- Osc 1 unison stack ---
+        for (int v = 0; v < numVoices; ++v)
+        {
+            const size_t vi = (size_t) v;
+            const double p  = v == centre ? basePhase : phases[vi];
+            const double vInc = v == centre ? baseIncNow
+                              : fmOct != 0.0 ? juce::jmin (maxInc, inc[vi] * fmRatio)
+                                             : inc[vi];
+
+            if (xmodActive)
+            {
+                // Tables for the instantaneous pitch (neighbouring bands crossfade, so this is continuous)
+                const auto band = AnalogBank::bandFor (vInc * rate);
+                sawT[vi]   = bank->pair (s.model, Shape::Saw, band);
+                pulseT[vi] = bank->pair (s.model, Shape::PulseSaw, band);
+                sineT[vi]  = bank->pair (s.model, Shape::Sine, band);
+                triT[vi]   = bank->pair (s.model, Shape::Tri, band);
+            }
+
+            auto& ring = blepRing[vi];
+            float sample = voiceSample (vi, p) + ring[(size_t) blepPos];
+            ring[(size_t) blepPos] = 0.0f;
+
+            if (syncT >= 0.0f)
+            {
+                // Hard sync at i + t: the slave jumps from its waveform at p + t * inc to phase 0.
+                // minBLEP of the measured step on the following samples (causal: this one is untouched).
+                const double x0 = 1.0 - (double) syncT;
+                float landingFix = 0.0f;
+                if (saw != 0.0f)
+                    landingFix += syncSteppedLanding (sawT[vi], wrap (offSaw), vInc, x0, saw, blep, ring.data(), blepRingSize, blepPos);
+                if (pulse != 0.0f)
+                {
+                    landingFix += syncSteppedLanding (pulseT[vi], wrap (offPulse), vInc, x0, pulse, blep, ring.data(), blepRingSize, blepPos);
+                    landingFix += syncSteppedLanding (pulseT[vi], wrap (offPulse + width), vInc, x0, -pulse, blep, ring.data(), blepRingSize, blepPos);
+                }
+
+                const float h = voiceSample (vi, 0.0) + landingFix - voiceSample (vi, p + syncT * vInc);
+                if (h != 0.0f)
+                    for (int j = 0; j < MinBlep::length; ++j)
+                        ring[(size_t) ((blepPos + 1 + j) % blepRingSize)] += h * blep.residual (x0 + j);
+            }
+
+            outL += sample * gainL[vi];
+            outR += sample * gainR[vi];
+            gainL[vi] += stepL[vi];
+            gainR[vi] += stepR[vi];
 
             if (v != centre)
             {
-                double next = p + inc[(size_t) v];
+                double next = syncT >= 0.0f ? (1.0 - syncT) * vInc : p + vInc;
                 if (next >= 1.0) next -= 1.0;
-                phases[(size_t) v] = next;
+                phases[vi] = next;
             }
         }
+        blepPos = (blepPos + 1) % blepRingSize;
 
         // --- Subs (centred, locked to the base clock) ---
 
@@ -282,12 +483,39 @@ void Osc1::render (const Osc1Settings& s, const std::array<SubSettings, numSubs>
         left[i]  += outL * oscGain;
         right[i] += outR * oscGain;
 
-        // --- Advance the base clock ---
-        basePhase += baseInc;
-        if (basePhase >= 1.0)
+        // --- Link master: modulator and the exact time of the next base clock wrap ---
+        if (linkOut != nullptr)
         {
-            basePhase -= 1.0;
-            baseCycle = (baseCycle + 1) & 7;
+            const double bp = basePhase;
+            float m = 0.0f;
+            // Saw -1..1 -> 0..1. Pulse (difference of saws) swings -2w..2(1-w) -> 0..1. Sine / tri -> +-0.5.
+            // Unipolar ones are clamped at 0: the band-limited tables ring slightly below their floor.
+            if (modWeight[WaveSaw] > 0.0f)
+                m += modWeight[WaveSaw] * juce::jmax (0.0f, 0.5f * (modSawT.read (wrap (bp + offSaw)) + 1.0f));
+            if (modWeight[WavePulse] > 0.0f)
+                m += modWeight[WavePulse] * juce::jmax (0.0f, 0.5f * (modPulseT.read (wrap (bp + offPulse))
+                                                                      - modPulseT.read (wrap (bp + offPulse + width))) + (float) width);
+            if (modWeight[WaveSine] > 0.0f) m += modWeight[WaveSine] * 0.5f * modSineT.read (wrap (bp + offSine));
+            if (modWeight[WaveTri] > 0.0f)  m += modWeight[WaveTri]  * 0.5f * modTriT.read (wrap (bp + offTri));
+
+            linkOut->mod[(size_t) i]    = m;
+            linkOut->wrapAt[(size_t) i] = (baseIncNow > 0.0 && bp + baseIncNow >= 1.0) ? (float) ((1.0 - bp) / baseIncNow) : -1.0f;
+        }
+
+        // --- Advance the base clock (a synced slave restarts it at the master's wrap) ---
+        if (syncT >= 0.0f)
+        {
+            basePhase = (1.0 - syncT) * baseIncNow;
+            baseCycle = 0;
+        }
+        else
+        {
+            basePhase += baseIncNow;
+            if (basePhase >= 1.0)
+            {
+                basePhase -= 1.0;
+                baseCycle = (baseCycle + 1) & 7;
+            }
         }
     }
 }

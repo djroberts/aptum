@@ -40,6 +40,9 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
       lfoHandle (theme::lfo),
       routingSelector (p.apvts, ParamIDs::filterRouting, theme::filter2, "Filter 2 / 3: series (F2 then F3) or parallel (F2 + F3)"),
       matrix (p.apvts),
+      arpPanel (p.apvts, [&p] { return p.getArp().getCurrentNote(); }, theme::arp),
+      matrixTabs ({ "MATRIX", "ARP" }, { theme::lfo, theme::arp }),
+      fxPanel (p.apvts),
       master  (p.apvts, ParamIDs::masterGain, "Master",  theme::master),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
@@ -56,7 +59,7 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
     const juce::Colour filterAccents[] = { theme::filter1, theme::filter2, theme::filter3 };
     for (int i = 0; i < numFilters; ++i)
     {
-        filterCards[(size_t) i] = std::make_unique<FilterCard> (p.apvts, i, filterAccents[i]);
+        filterCards[(size_t) i] = std::make_unique<FilterCard> (p.apvts, p.getModContext(), i, filterAccents[i]);
         addAndMakeVisible (*filterCards[(size_t) i]);
     }
 
@@ -68,8 +71,10 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
         addAndMakeVisible (c);
 
     // Tab strips and draggable titles sit on top of the panels' title rows
-    for (auto* c : std::initializer_list<juce::Component*> { &oscTabs, &envTabs, &lfoTabs, &envHandle, &lfoHandle })
+    addChildComponent (arpPanel);
+    for (auto* c : std::initializer_list<juce::Component*> { &oscTabs, &envTabs, &lfoTabs, &matrixTabs, &envHandle, &lfoHandle })
         addAndMakeVisible (c);
+    matrixTabs.onChange = [this] (int i) { showMatrixOrArp (i); };
     oscTabs.onChange = [this] (int i) { showOsc (i); repaint(); };
     envTabs.onChange = [this] (int i) { showEnv (i); };
     lfoTabs.onChange = [this] (int i) { showLfo (i); };
@@ -82,6 +87,10 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
         h->onDrag = [this] (int s, const juce::MouseEvent& e) { sourceDragged (s, e); };
         h->onDrop = [this] (int s, const juce::MouseEvent& e) { sourceDropped (s, e); };
     }
+
+    addChildComponent (fxPanel);
+    addAndMakeVisible (fxToggle);
+    fxToggle.onClick = [this] { showFx (fxToggle.getToggleState()); };
 
     addAndMakeVisible (wires);   // last: drawn above everything, never takes clicks
 
@@ -140,9 +149,40 @@ void AptumMainView::showLfo (int index)
     lfoHandle.setSource (SrcLfo1 + index, "LFO " + juce::String (index + 1));
 }
 
+void AptumMainView::showMatrixOrArp (int index)
+{
+    matrix.setVisible (index == 0);
+    arpPanel.setVisible (index == 1);
+    repaint (matrixArea);
+}
+
+void AptumMainView::showFx (bool show)
+{
+    fxToggle.setToggleState (show, juce::dontSendNotification);
+    fxPanel.setVisible (show);
+    for (auto& card : filterCards)
+        card->setVisible (! show);
+    for (auto* c : std::initializer_list<juce::Component*> { &routingSelector, &voicingPanel, &matrixTabs })
+        c->setVisible (! show);
+    if (show)
+    {
+        matrix.setVisible (false);
+        arpPanel.setVisible (false);
+    }
+    else
+    {
+        showMatrixOrArp (matrixTabs.getSelected());
+    }
+    repaint();
+}
+
 //==============================================================================
 void AptumMainView::timerCallback()
 {
+    // Arp running while the matrix is shown: dot on the ARP tab
+    matrixTabs.setBadge (1, processor.apvts.getRawParameterValue (ParamIDs::arpOn)->load() > 0.5f, theme::arp);
+    fxToggle.setActiveDot (fxPanel.anyActive());
+
     // Rings per destination from the matrix, live offsets from the newest voice
     const auto& dests = modDestinations();
     std::vector<std::vector<Knob::ModRing>> rings (dests.size());
@@ -154,7 +194,8 @@ void AptumMainView::timerCallback()
         const int dst = juce::roundToInt (apvts.getRawParameterValue (ParamIDs::modID (m, "dst"))->load()) - 1;
         const float amt = apvts.getRawParameterValue (ParamIDs::modID (m, "amt"))->load();
         const bool bip = apvts.getRawParameterValue (ParamIDs::modID (m, "bipolar"))->load() > 0.5f;
-        if (src != SrcNone && dst >= 0 && dst < (int) dests.size())
+        const bool on = apvts.getRawParameterValue (ParamIDs::modID (m, "on"))->load() > 0.5f;
+        if (on && src != SrcNone && dst >= 0 && dst < (int) dests.size())
             rings[(size_t) dst].push_back ({ modSourceColour (src), amt, bip });
     }
 
@@ -206,6 +247,7 @@ void AptumMainView::assignRoute (int source, int dest)
     for (int m = 0; m < numModSlots; ++m)
         if (value (m, "src") == source && value (m, "dst") == dest + 1)
         {
+            matrixTabs.setSelected (0);
             matrix.showSlot (m);
             return;
         }
@@ -217,6 +259,8 @@ void AptumMainView::assignRoute (int source, int dest)
             setParam (apvts, ParamIDs::modID (m, "dst"), (float) (dest + 1));
             setParam (apvts, ParamIDs::modID (m, "amt"), 0.5f);
             setParam (apvts, ParamIDs::modID (m, "bipolar"), modSourceIsBipolar (source) ? 1.0f : 0.0f);
+            setParam (apvts, ParamIDs::modID (m, "on"), 1.0f);
+            matrixTabs.setSelected (0);
             matrix.showSlot (m);
             timerCallback();
             return;
@@ -271,16 +315,33 @@ void AptumMainView::paint (juce::Graphics& g)
     g.drawText ("bread & butter poly synth", brand, juce::Justification::topLeft);
 
     // Panels
-    for (auto r : { subPanel, noiseArea, oscArea, envArea, lfoArea, filterPanel, voicingArea, matrixArea, keyboardPanel })
+    const bool fx = fxPanel.isVisible();
+    for (auto r : { subPanel, noiseArea, oscArea, envArea, lfoArea, keyboardPanel })
         AptumLookAndFeel::drawCard (g, r.toFloat());
+    if (fx)
+    {
+        AptumLookAndFeel::drawCard (g, fxArea.toFloat());
+        drawSectionTitle (g, fxArea, "EFFECTS", "in series, left to right  -  drag a card by its header to swap", theme::tri);
+    }
+    else
+    {
+        for (auto r : { filterPanel, voicingArea, matrixArea })
+            AptumLookAndFeel::drawCard (g, r.toFloat());
+    }
 
     drawSectionTitle (g, subPanel, "SUB", "locked to osc 1", theme::sub1);
     drawSectionTitle (g, noiseArea, "NOISE", "per voice", theme::noise);
     const juce::Colour oscAccents[] = { theme::saw, theme::pulse, theme::tri };
     drawSectionTitle (g, oscArea, "OSC " + juce::String (oscTabs.getSelected() + 1), {}, oscAccents[oscTabs.getSelected()]);
+    if (fx)
+        return;
+
     drawSectionTitle (g, filterPanel, "FILTERS", "per voice:  all oscillators  >  F1  >  F2 / F3", theme::filter1);
     drawSectionTitle (g, voicingArea, "VOICING", {}, theme::pitch);
-    drawSectionTitle (g, matrixArea, "MOD MATRIX", "drag an ENV / LFO title onto any knob", theme::lfo);
+    if (matrixTabs.getSelected() == 0)
+        drawSectionTitle (g, matrixArea, "MOD MATRIX", "drag an ENV / LFO title onto any knob", theme::lfo);
+    else
+        drawSectionTitle (g, matrixArea, "ARPEGGIATOR", {}, theme::arp);
 
     g.setColour (theme::textMuted);
     g.setFont (theme::font (10.5f, true));
@@ -294,6 +355,8 @@ void AptumMainView::resized()
 
     headerArea = bounds.removeFromTop (52);
     master.setBounds (headerArea.removeFromRight (70).withTrimmedTop (-8).withTrimmedBottom (-4));
+    headerArea.removeFromRight (14);
+    fxToggle.setBounds (headerArea.removeFromRight (64).withSizeKeepingCentre (64, 30));
     headerArea = headerArea.withTrimmedLeft (4);
     bounds.removeFromTop (8);
 
@@ -301,6 +364,13 @@ void AptumMainView::resized()
     bounds.removeFromBottom (margin);
     auto row2 = bounds.removeFromBottom (filterPanelHeight);
     bounds.removeFromBottom (margin);
+    fxArea = row2;
+    {
+        auto b = fxArea.reduced (14, 0);
+        b.removeFromTop (titleHeight);
+        b.removeFromBottom (14);
+        fxPanel.setBounds (b);
+    }
 
     noiseArea = bounds.removeFromLeft (noisePanelWidth);
     bounds.removeFromLeft (margin);
@@ -375,6 +445,10 @@ void AptumMainView::resized()
         b.removeFromTop (titleHeight);
         b.removeFromBottom (12);
         matrix.setBounds (b);
+        arpPanel.setBounds (b);
+
+        auto title = matrixArea.withHeight (titleHeight).reduced (18, 0);
+        matrixTabs.setBounds (title.removeFromRight (150).withSizeKeepingCentre (150, 24).translated (0, 2));
     }
 
     // --- Keyboard ---
@@ -391,7 +465,7 @@ void AptumMainView::resized()
 
 //==============================================================================
 AptumAudioProcessorEditor::AptumAudioProcessorEditor (AptumAudioProcessor& p)
-    : AudioProcessorEditor (&p), view (p)
+    : AudioProcessorEditor (&p), processorRef (p), view (p)
 {
     addAndMakeVisible (view);
 
@@ -403,10 +477,14 @@ AptumAudioProcessorEditor::AptumAudioProcessorEditor (AptumAudioProcessor& p)
     setResizeLimits (w / 2, h / 2, w * 3 / 2, h * 3 / 2);
     getConstrainer()->setFixedAspectRatio ((double) w / (double) h);
 
-    // Open at a size that fits the screen
+    // Reopen at the size the user last chose; otherwise at a size that fits the screen
     double scale = 1.0;
-    if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+    if (const int savedWidth = processorRef.getEditorWidth(); savedWidth > 0)
+        scale = juce::jlimit (0.5, 1.5, (double) savedWidth / w);
+    else if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         scale = juce::jlimit (0.5, 1.0, juce::jmin (0.94 * display->userArea.getWidth() / w, 0.9 * display->userArea.getHeight() / h));
+
+    restoringSize = false;
     setSize (juce::roundToInt (w * scale), juce::roundToInt (h * scale));
 }
 
@@ -420,4 +498,7 @@ void AptumAudioProcessorEditor::resized()
     const float scale = (float) getWidth() / (float) AptumMainView::designWidth;
     view.setBounds (0, 0, AptumMainView::designWidth, AptumMainView::designHeight);
     view.setTransform (juce::AffineTransform::scale (scale));
+
+    if (! restoringSize)
+        processorRef.setEditorWidth (getWidth());
 }

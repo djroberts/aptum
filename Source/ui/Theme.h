@@ -33,6 +33,7 @@ namespace aptum::theme
     inline const juce::Colour filter3      { 0xff00c2a8 };   // teal
     inline const juce::Colour lfo          { 0xff65a30d };   // lime
     inline const juce::Colour noise        { 0xff64748b };   // slate
+    inline const juce::Colour arp          { 0xfff97316 };   // orange
 
     inline juce::Font font (float height, bool bold = false)
     {

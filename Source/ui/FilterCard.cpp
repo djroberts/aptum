@@ -20,10 +20,13 @@ namespace
 }
 
 //==============================================================================
-FilterDisplay::FilterDisplay (juce::AudioProcessorValueTreeState& s, int filterIndex, juce::Colour c)
-    : state (s), index (filterIndex), accent (c)
+FilterDisplay::FilterDisplay (juce::AudioProcessorValueTreeState& s, ModContext& mc, int filterIndex, juce::Colour c)
+    : state (s), modContext (mc), index (filterIndex), accent (c)
 {
     setInterceptsMouseClicks (false, false);
+    const char* keys[] = { "cutoff", "res", "drive", "volume" };
+    for (size_t k = 0; k < dests.size(); ++k)
+        dests[k] = findModDest (ParamIDs::filterID (index, keys[k]));
     last.fill (-12345.0f);
     timerCallback();
     startTimerHz (30);
@@ -43,20 +46,55 @@ FilterSettings FilterDisplay::readSettings() const
     return p;
 }
 
+FilterSettings FilterDisplay::applyLiveModulation (const FilterSettings& base) const
+{
+    // Same mapping as the voices: knob position (normalised) + offset, clamped, back to plain
+    auto mod = [this] (int d, float plain)
+    {
+        if (d < 0 || (size_t) d >= modContext.ranges.size())
+            return plain;
+        const float offset = modContext.liveOffset[(size_t) d].load (std::memory_order_relaxed);
+        if (std::abs (offset) < 1.0e-4f)
+            return plain;
+        const auto& range = modContext.ranges[(size_t) d];
+        return range.convertFrom0to1 (juce::jlimit (0.0f, 1.0f, range.convertTo0to1 (plain) + offset));
+    };
+
+    auto p = base;
+    p.cutoff = mod (dests[0], base.cutoff);
+    p.res    = mod (dests[1], base.res);
+    p.drive  = mod (dests[2], base.drive);
+    p.volume = mod (dests[3], base.volume);
+    return p;
+}
+
 void FilterDisplay::timerCallback()
 {
     const auto p = readSettings();
-    const std::array<float, 8> now { p.on ? 1.0f : 0.0f, (float) p.type, p.cutoff, p.res, p.drive, p.volume, 0.0f, 0.0f };
+    const auto m = applyLiveModulation (p);
+    const std::array<float, 10> now { p.on ? 1.0f : 0.0f, (float) p.type, p.cutoff, p.res, p.drive, p.volume,
+                                      m.cutoff, m.res, m.drive, m.volume };
     if (now == last)
         return;
 
+    const bool baseChanged = ! std::equal (now.begin(), now.begin() + 6, last.begin());
     last = now;
     on = p.on;
-    recompute (p);
+
+    if (baseChanged || curveDb.empty())
+        computeCurve (p, curveDb);
+
+    const bool modulated = ! (juce::exactlyEqual (m.cutoff, p.cutoff) && juce::exactlyEqual (m.res, p.res)
+                              && juce::exactlyEqual (m.drive, p.drive) && juce::exactlyEqual (m.volume, p.volume));
+    if (modulated)
+        computeCurve (m, modCurveDb);
+    else
+        modCurveDb.clear();
+
     repaint();
 }
 
-void FilterDisplay::recompute (const FilterSettings& p)
+void FilterDisplay::computeCurve (const FilterSettings& p, std::vector<float>& out)
 {
     std::vector<float> buf ((size_t) fftSize * 2, 0.0f);
     FilterSlot::impulseResponse (p, displayRate, buf.data(), fftSize);
@@ -64,7 +102,7 @@ void FilterDisplay::recompute (const FilterSettings& p)
     juce::dsp::FFT fft (fftOrder);
     fft.performFrequencyOnlyForwardTransform (buf.data(), true);
 
-    curveDb.resize ((size_t) numPoints);
+    out.resize ((size_t) numPoints);
     for (int i = 0; i < numPoints; ++i)
     {
         // Linear interpolation between bins
@@ -72,7 +110,7 @@ void FilterDisplay::recompute (const FilterSettings& p)
         const int b0 = juce::jlimit (0, fftSize / 2 - 1, (int) bin);
         const float t = bin - (float) b0;
         const float mag = buf[(size_t) b0] * (1.0f - t) + buf[(size_t) b0 + 1] * t;
-        curveDb[(size_t) i] = juce::jlimit (bottomDb - 6.0f, topDb + 6.0f, juce::Decibels::gainToDecibels (mag, -120.0f));
+        out[(size_t) i] = juce::jlimit (bottomDb - 6.0f, topDb + 6.0f, juce::Decibels::gainToDecibels (mag, -120.0f));
     }
 }
 
@@ -103,20 +141,43 @@ void FilterDisplay::paint (juce::Graphics& g)
     if (curveDb.empty())
         return;
 
-    juce::Path line;
-    for (int i = 0; i < numPoints; ++i)
+    auto makeLine = [&] (const std::vector<float>& db)
     {
-        const float x = plot.getX() + plot.getWidth() * (float) i / (float) (numPoints - 1);
-        const float y = juce::jlimit (plot.getY(), plot.getBottom(), yFor (curveDb[(size_t) i]));
-        i == 0 ? line.startNewSubPath (x, y) : line.lineTo (x, y);
-    }
-
-    juce::Path fill (line);
-    fill.lineTo (plot.getRight(), plot.getBottom());
-    fill.lineTo (plot.getX(), plot.getBottom());
-    fill.closeSubPath();
+        juce::Path line;
+        for (int i = 0; i < numPoints; ++i)
+        {
+            const float x = plot.getX() + plot.getWidth() * (float) i / (float) (numPoints - 1);
+            const float y = juce::jlimit (plot.getY(), plot.getBottom(), yFor (db[(size_t) i]));
+            i == 0 ? line.startNewSubPath (x, y) : line.lineTo (x, y);
+        }
+        return line;
+    };
+    auto makeFill = [&] (const juce::Path& line)
+    {
+        juce::Path fill (line);
+        fill.lineTo (plot.getRight(), plot.getBottom());
+        fill.lineTo (plot.getX(), plot.getBottom());
+        fill.closeSubPath();
+        return fill;
+    };
 
     const auto c = on ? accent : theme::textMuted;
+
+    // Modulated response (newest voice): lighter ghost behind the knob-setting curve
+    if (on && modCurveDb.size() == (size_t) numPoints)
+    {
+        const auto ghost = accent.brighter (0.6f);
+        const auto modLine = makeLine (modCurveDb);
+        g.setGradientFill (juce::ColourGradient (ghost.withAlpha (0.14f), 0.0f, plot.getY(),
+                                                 ghost.withAlpha (0.0f), 0.0f, plot.getBottom(), false));
+        g.fillPath (makeFill (modLine));
+        g.setColour (ghost.withAlpha (0.55f));
+        g.strokePath (modLine, { 1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+    }
+
+    const auto line = makeLine (curveDb);
+    const auto fill = makeFill (line);
+
     g.setGradientFill (juce::ColourGradient (c.withAlpha (on ? 0.30f : 0.12f), 0.0f, plot.getY(),
                                              c.withAlpha (0.02f), 0.0f, plot.getBottom(), false));
     g.fillPath (fill);
@@ -125,11 +186,11 @@ void FilterDisplay::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-FilterCard::FilterCard (juce::AudioProcessorValueTreeState& s, int i, juce::Colour c)
+FilterCard::FilterCard (juce::AudioProcessorValueTreeState& s, ModContext& mc, int i, juce::Colour c)
     : title ("FILTER " + juce::String (i + 1)),
       accent (c),
       type (s, ParamIDs::filterID (i, "type"), c, "Filter type"),
-      display (s, i, c),
+      display (s, mc, i, c),
       cutoff (s, ParamIDs::filterID (i, "cutoff"),  "Cutoff", c),
       res    (s, ParamIDs::filterID (i, "res"),     "Res",    c),
       drive  (s, ParamIDs::filterID (i, "drive"),   "Drive",  c),

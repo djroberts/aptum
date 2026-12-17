@@ -24,7 +24,7 @@ private:
     int envIndex;
     juce::Colour accent;
     std::array<float, 7> last { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
-    std::array<float, ModContext::maxUiVoices> voicePos {}, voiceLevel {};
+    std::array<float, ModContext::maxUiVoices> voicePos {};   // last few notes only (-1 = not drawn)
 };
 
 } // namespace aptum

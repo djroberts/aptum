@@ -33,6 +33,53 @@ OscPanel::OscPanel (juce::AudioProcessorValueTreeState& s, int o, WaveDisplay::B
              &waveDisplay, &sawCard, &pulseCard, &sineCard, &triCard, &model, &envSelector, &outSelector,
              &unison, &detune, &spread, &pan, &octave, &semi, &fine, &drift, &level })
         addAndMakeVisible (c);
+
+    if (o == 1)
+    {
+        link = std::make_unique<LinkCard> (s);
+        addAndMakeVisible (*link);
+    }
+}
+
+//==============================================================================
+OscPanel::LinkCard::LinkCard (juce::AudioProcessorValueTreeState& s)
+    : xmod (s, ParamIDs::oscXMod, "X-Mod", theme::tri)
+{
+    sync.setButtonText ("SYNC");
+    sync.setColour (juce::ToggleButton::tickColourId, theme::tri);
+    sync.setTooltip ("Hard sync: every Osc 2 voice restarts when Osc 3 starts a cycle (2x oversampled, sub-sample exact)");
+    sync.onStateChange = [this] { repaint(); };
+    syncAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, ParamIDs::oscSync, sync);
+    xmod.slider.setTooltip ("Cross mod (Jupiter-8 style): Osc 3's waveform drives Osc 2's pitch exponentially. "
+                            "Saw / pulse push it up only (100 % = up to 6 octaves), sine / tri swing it up and down");
+
+    addAndMakeVisible (sync);
+    addAndMakeVisible (xmod);
+}
+
+void OscPanel::LinkCard::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat().reduced (1.0f);
+    const bool on = sync.getToggleState();
+
+    g.setColour (on ? theme::tri.withAlpha (0.06f) : theme::grid.withAlpha (0.5f));
+    g.fillRoundedRectangle (b, 12.0f);
+    g.setColour (on ? theme::tri.withAlpha (0.35f) : theme::panelBorder);
+    g.drawRoundedRectangle (b, 12.0f, 1.2f);
+
+    auto header = b.reduced (12.0f, 0.0f).removeFromTop (30.0f);
+    g.setColour (theme::textMuted);
+    g.setFont (theme::font (10.5f, true));
+    g.drawText (juce::String::fromUTF8 ("OSC 3 \xe2\x86\x92"), header, juce::Justification::centredLeft);
+}
+
+void OscPanel::LinkCard::resized()
+{
+    auto b = getLocalBounds().reduced (10, 0);
+    auto header = b.removeFromTop (30);
+    sync.setBounds (header.removeFromRight (84).withSizeKeepingCentre (84, 20));
+    b.removeFromBottom (6);
+    xmod.setBounds (b);
 }
 
 void OscPanel::paint (juce::Graphics& g)
@@ -65,7 +112,13 @@ void OscPanel::resized()
     envLabel = titleRow.removeFromRight (56).withSizeKeepingCentre (54, 24).translated (0, 2);
     b.removeFromBottom (14);
 
-    waveDisplay.setBounds (b.removeFromTop (120));
+    auto displayRow = b.removeFromTop (120);
+    if (link != nullptr)
+    {
+        link->setBounds (displayRow.removeFromRight (150));
+        displayRow.removeFromRight (10);
+    }
+    waveDisplay.setBounds (displayRow);
     b.removeFromTop (14);
 
     auto cards = b.removeFromTop (138);

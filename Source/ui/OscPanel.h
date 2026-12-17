@@ -27,6 +27,19 @@ private:
     ModelSelector model, envSelector, outSelector;
     Knob unison, detune, spread, pan, octave, semi, fine, drift, level;
 
+    // Osc 2 only: link from Osc 3 (hard sync + cross mod), a card beside the wave display
+    struct LinkCard final : public juce::Component
+    {
+        LinkCard (juce::AudioProcessorValueTreeState&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+
+        juce::ToggleButton sync;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncAttachment;
+        Knob xmod;
+    };
+    std::unique_ptr<LinkCard> link;
+
     juce::Rectangle<int> modelLabel, envLabel, outLabel;
 };
 
