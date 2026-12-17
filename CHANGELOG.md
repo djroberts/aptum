@@ -3,6 +3,11 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [1.3.1] - 2026-12-17
+
+### Fixed
+- Linux (GCC) build: `Halfband.h` and `MinBlep.h` now include `<cstddef>` and use `std::size_t`, fixing a compile error on Linux. No change to the sound or behaviour on macOS or Windows.
+
 ## [1.3.0] - 2026-12-17
 
 ### Added

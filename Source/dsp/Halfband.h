@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 
 namespace aptum
 {
@@ -44,9 +45,9 @@ private:
         {
             for (int i = 0; i < stages; ++i)
             {
-                const double y = c[(size_t) i] * (x - y1[(size_t) i]) + x1[(size_t) i];   // (a + z^-1) / (1 + a z^-1)
-                x1[(size_t) i] = x;
-                y1[(size_t) i] = y;
+                const double y = c[(std::size_t) i] * (x - y1[(std::size_t) i]) + x1[(std::size_t) i];   // (a + z^-1) / (1 + a z^-1)
+                x1[(std::size_t) i] = x;
+                y1[(std::size_t) i] = y;
                 x = y;
             }
             return x;

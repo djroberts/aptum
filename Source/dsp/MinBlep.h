@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <vector>
 
 namespace aptum
@@ -35,7 +36,7 @@ public:
         const double pos = (x < 0.0 ? 0.0 : x) * phases;
         const int i = (int) pos;
         const float frac = (float) (pos - i);
-        return table[(size_t) i] + frac * (table[(size_t) i + 1] - table[(size_t) i]);
+        return table[(std::size_t) i] + frac * (table[(std::size_t) i + 1] - table[(std::size_t) i]);
     }
 
 private:
