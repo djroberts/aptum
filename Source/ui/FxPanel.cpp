@@ -17,6 +17,8 @@ juce::Colour fxColour (int type)
         case FxRingMod: return theme::saw;
         case FxTremolo: return theme::lfo;
         case FxDisperser: return theme::drift;
+        case FxCompressor: return theme::drift;
+        case FxWaveshaper: return theme::pulse;
         default:        return theme::noise;
     }
 }
@@ -57,11 +59,40 @@ void FxModeStrip::setModes (const juce::StringArray& names, juce::Colour c)
     repaint();
 }
 
+// Font size that lets every label fit (with padding) in the strip; labels get width proportional to their text.
+static float modeFontSize (const juce::StringArray& modes, float avail)
+{
+    for (float size = 11.0f; size > 8.0f; size -= 0.5f)
+    {
+        float total = 0.0f;
+        for (auto& m : modes)
+            total += juce::GlyphArrangement::getStringWidth (theme::font (size, true), m) + 12.0f;
+        if (total <= avail)
+            return size;
+    }
+    return 8.0f;
+}
+
 juce::Rectangle<float> FxModeStrip::segment (int index) const
 {
     auto b = getLocalBounds().toFloat().reduced (2.0f);
-    const float w = b.getWidth() / (float) juce::jmax (1, modes.size());
-    return b.withX (b.getX() + w * (float) index).withWidth (w).reduced (1.5f, 0.0f);
+    const auto f = theme::font (modeFontSize (modes, b.getWidth()), true);
+
+    float total = 0.0f;
+    for (auto& m : modes)
+        total += juce::GlyphArrangement::getStringWidth (f, m) + 12.0f;
+
+    // Spread leftover space evenly; shrink uniformly if still too wide.
+    const float extra = (b.getWidth() - total) / (float) juce::jmax (1, modes.size());
+    float x = b.getX();
+    for (int i = 0; i < modes.size(); ++i)
+    {
+        const float w = juce::GlyphArrangement::getStringWidth (f, modes[i]) + 12.0f + extra;
+        if (i == index)
+            return juce::Rectangle<float> (x, b.getY(), w, b.getHeight()).reduced (1.0f, 0.0f);
+        x += w;
+    }
+    return {};
 }
 
 void FxModeStrip::paint (juce::Graphics& g)
@@ -87,7 +118,7 @@ void FxModeStrip::paint (juce::Graphics& g)
             g.fillPath (pill);
         }
         g.setColour (on ? juce::Colours::white : theme::textMuted);
-        g.setFont (theme::font (11.0f, true));
+        g.setFont (theme::font (modeFontSize (modes, getWidth() - 4.0f), true));
         g.drawText (modes[i], seg, juce::Justification::centred);
     }
 }
@@ -103,8 +134,9 @@ void FxModeStrip::mouseDown (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-FxCard::FxCard (juce::AudioProcessorValueTreeState& s, int slotIndex)
-    : state (s),
+FxCard::FxCard (juce::AudioProcessorValueTreeState& s, int slotIndex, FxHost h)
+    : host (std::move (h)),
+      state (s),
       slot (slotIndex),
       typeAttachment (param (s, ParamIDs::fxID (slotIndex, "type")), [this] (float v)
       {
@@ -132,9 +164,14 @@ FxCard::FxCard (juce::AudioProcessorValueTreeState& s, int slotIndex)
         addAndMakeVisible (c);
     addChildComponent (modeStrip);
     addChildComponent (mix);
+    addChildComponent (curve);
+    curve.getPoints = [this] { return host.getCurve ? host.getCurve (slot) : defaultCurve(); };
+    curve.setPoints = [this] (std::vector<CurvePoint> pts) { if (host.setCurve) host.setCurve (slot, std::move (pts)); };
+    curve.getFloorDb = [this] { return fxmap::shaperFloorDb ((float) knobs[1]->slider.getValue()); };
+    curve.getSmooth = [this] { return (float) knobs[0]->slider.getValue(); };
 
     typeAttachment.sendInitialUpdate();
-    startTimerHz (15);
+    startTimerHz (24);
 }
 
 void FxCard::chooseType (int newType)
@@ -152,6 +189,8 @@ void FxCard::chooseType (int newType)
     for (int k = 0; k < numFxParams; ++k)
         setNormalised (param (state, ParamIDs::fxID (slot, "p" + juce::String (k + 1))), info.defaults[(size_t) k]);
     setNormalised (param (state, ParamIDs::fxID (slot, "on")), newType != FxNone ? 1.0f : 0.0f);
+    if (newType == FxWaveshaper && host.setCurve)
+        host.setCurve (slot, defaultCurve());
     configure();
 }
 
@@ -184,6 +223,8 @@ void FxCard::configure()
         knob.slider.updateText();
         knob.repaint();
     }
+    curve.colour = accent;
+    curve.setVisible (hasCurve());
     mix.setVisible (type != FxNone);
     mix.slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
     mix.slider.setDoubleClickReturnValue (true, info.defaultMix);
@@ -210,6 +251,21 @@ void FxCard::updateLook()
 
 void FxCard::timerCallback()
 {
+    if (hasCurve())
+        curve.repaint();   // follows preset loads, smoothing and floor changes
+
+    if (hasMeter())
+    {
+        const float raw = onButton.getToggleState() && host.reductionDb ? host.reductionDb (slot) : 0.0f;
+        // Fast attack, slower fall so the LEDs stay readable
+        const float next = raw > shownReduction ? raw : shownReduction + 0.25f * (raw - shownReduction);
+        if (std::abs (next - shownReduction) > 0.01f)
+        {
+            shownReduction = next;
+            repaint (ledArea());
+        }
+    }
+
     const int sync = fxSyncParam (type);
     const bool synced = sync >= 0 && fxmap::divisionIndex ((float) knobs[(size_t) sync]->slider.getValue()) > 0;
     const float expected = (onButton.getToggleState() ? 1.0f : theme::disabledAlpha) * (synced ? 0.4f : 1.0f);
@@ -250,6 +306,47 @@ void FxCard::paint (juce::Graphics& g)
     g.setFont (theme::font (13.0f, true));
     g.drawText (juce::String (slot + 1), header.removeFromLeft (14.0f), juce::Justification::centredLeft);
 
+    if (hasMeter())
+    {
+        // Gain-reduction meter: recessed well, segments light right-to-left (VCA comp style)
+        static constexpr float steps[numLeds] { 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 10.0f, 12.0f, 15.0f, 20.0f };
+        auto area = ledArea().toFloat();
+        auto labelRow = area.removeFromBottom (11.0f);
+        g.setColour (theme::textMuted);
+        g.setFont (theme::font (10.0f, true).withExtraKerningFactor (0.08f));
+        g.drawText ("GR", area.removeFromLeft (22.0f), juce::Justification::centredLeft);
+        labelRow.removeFromLeft (22.0f);
+
+        auto well = area.reduced (0.0f, 1.0f);
+        g.setColour (juce::Colour (0xfff2f4f8));
+        g.fillRoundedRectangle (well, 5.0f);
+        g.setColour (theme::panelBorder.darker (0.08f));
+        g.drawRoundedRectangle (well, 5.0f, 1.0f);
+
+        auto segs = well.reduced (4.0f, 4.0f);
+        const float w = segs.getWidth() / (float) numLeds;
+        const bool on = onButton.getToggleState();
+        for (int i = 0; i < numLeds; ++i)
+        {
+            const int idx = numLeds - 1 - i;   // leftmost = most reduction
+            const float t = (float) idx / (float) (numLeds - 1);
+            const auto col = t < 0.5f ? juce::Colour (0xff35c77a).interpolatedWith (juce::Colour (0xfff5b731), t * 2.0f)
+                                      : juce::Colour (0xfff5b731).interpolatedWith (juce::Colour (0xffef4444), (t - 0.5f) * 2.0f);
+            const bool lit = on && shownReduction >= steps[idx];
+            auto seg = juce::Rectangle<float> (segs.getX() + w * (float) i, segs.getY(), w, segs.getHeight()).reduced (1.0f, 0.0f);
+            g.setColour (lit ? col : col.withAlpha (0.16f));
+            g.fillRoundedRectangle (seg, 2.0f);
+
+            if (idx == 0 || idx == 2 || idx == 4 || idx == 6 || idx == 9)
+            {
+                g.setColour (theme::textMuted);
+                g.setFont (theme::font (9.0f));
+                g.drawText (juce::String ((int) steps[idx]), juce::Rectangle<float> (labelRow.getX() + 4.0f + w * (float) i - 4.0f, labelRow.getY(), w + 8.0f, labelRow.getHeight()),
+                            juce::Justification::centred);
+            }
+        }
+    }
+
     if (type == FxNone)
     {
         auto body = getLocalBounds().withTrimmedTop (headerHeight).toFloat();
@@ -272,6 +369,13 @@ void FxCard::resized()
         modeStrip.setBounds (b.removeFromTop (22).reduced (2, 0));
     b.removeFromTop (6);
     b.removeFromBottom (8);
+    if (hasCurve())
+    {
+        curve.setBounds (b.removeFromTop (juce::jmax (90, b.getHeight() * 45 / 100)));
+        b.removeFromTop (4);
+    }
+    if (hasMeter())
+        b.removeFromBottom (ledHeight + 4);
 
     std::vector<Knob*> shown;
     for (auto& k : knobs)
@@ -323,13 +427,13 @@ void FxCard::mouseUp (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-FxPanel::FxPanel (juce::AudioProcessorValueTreeState& s)
-    : state (s)
+FxPanel::FxPanel (juce::AudioProcessorValueTreeState& s, FxHost h)
+    : state (s), host (std::move (h))
 {
     for (int i = 0; i < numFxSlots; ++i)
     {
         auto& card = cards[(size_t) i];
-        card = std::make_unique<FxCard> (s, i);
+        card = std::make_unique<FxCard> (s, i, host);
         card->onDragMove = [this] (int slot, const juce::MouseEvent& e) { dragMove (slot, e); };
         card->onDragEnd  = [this] (int slot, const juce::MouseEvent& e) { dragEnd (slot, e); };
         addAndMakeVisible (*card);
@@ -415,6 +519,12 @@ void FxPanel::swapSlots (int a, int b)
         setNormalised (pa, vb);
         setNormalised (pb, va);
     }
+    if (host.getCurve && host.setCurve)
+    {
+        const auto ca = host.getCurve (a), cb = host.getCurve (b);
+        host.setCurve (a, cb);
+        host.setCurve (b, ca);
+    }
 }
 
 void FxPanel::paintOverChildren (juce::Graphics& g)
@@ -436,6 +546,190 @@ void FxPanel::paintOverChildren (juce::Graphics& g)
 
     g.setFont (theme::font (12.0f, true));
     g.drawText ("SWAP", r.removeFromBottom (24.0f), juce::Justification::centred);
+}
+
+//==============================================================================
+juce::Rectangle<float> CurveEditor::plot() const
+{
+    return getLocalBounds().toFloat().withTrimmedLeft (26.0f).withTrimmedBottom (16.0f).reduced (4.0f);
+}
+
+juce::Point<float> CurveEditor::toScreen (CurvePoint n) const
+{
+    const auto r = plot();
+    return { r.getX() + n.x * r.getWidth(), r.getBottom() - n.y * r.getHeight() };
+}
+
+CurvePoint CurveEditor::fromScreen (juce::Point<float> p) const
+{
+    const auto r = plot();
+    return { juce::jlimit (0.0f, 1.0f, (p.x - r.getX()) / r.getWidth()),
+             juce::jlimit (0.0f, 1.0f, (r.getBottom() - p.y) / r.getHeight()) };
+}
+
+int CurveEditor::hit (juce::Point<float> p, const std::vector<CurvePoint>& pts) const
+{
+    for (int k = (int) pts.size() - 1; k >= 0; --k)
+        if (toScreen (pts[(size_t) k]).getDistanceFrom (p) <= 8.0f)
+            return k;
+    return -1;
+}
+
+void CurveEditor::paint (juce::Graphics& g)
+{
+    if (! getPoints)
+        return;
+    const auto pts = getPoints();
+    const float floorDb = getFloorDb ? getFloorDb() : -60.0f;
+    const float range = -floorDb;
+    const auto r = plot();
+
+    g.setColour (theme::panel);
+    g.fillRoundedRectangle (r.expanded (2.0f), 6.0f);
+    g.setColour (theme::panelBorder);
+    g.drawRoundedRectangle (r.expanded (2.0f), 6.0f, 1.0f);
+
+    // Grid with dB labels
+    const float step = range <= 36.0f ? 6.0f : range <= 72.0f ? 12.0f : 24.0f;
+    g.setFont (theme::font (9.0f));
+    for (float db = 0.0f; db > floorDb - 0.01f; db -= step)
+    {
+        const float n = (db - floorDb) / range;
+        const auto px = toScreen ({ n, n });
+        g.setColour (theme::grid.darker (0.05f));
+        g.drawVerticalLine (juce::roundToInt (px.x), r.getY(), r.getBottom());
+        g.drawHorizontalLine (juce::roundToInt (px.y), r.getX(), r.getRight());
+        g.setColour (theme::textMuted);
+        const auto label = juce::String (juce::roundToInt (db));
+        g.drawText (label, juce::Rectangle<float> (0.0f, px.y - 7.0f, 26.0f, 14.0f), juce::Justification::centredRight);
+        g.drawText (label, juce::Rectangle<float> (px.x - 16.0f, r.getBottom() + 3.0f, 32.0f, 12.0f), juce::Justification::centred);
+    }
+
+    // Unity line
+    g.setColour (theme::textMuted.withAlpha (0.4f));
+    const float dash[] { 3.0f, 3.0f };
+    g.drawDashedLine ({ toScreen ({ 0, 0 }), toScreen ({ 1, 1 }) }, dash, 2, 1.0f);
+
+    // The curve as heard (smoothing included)
+    std::array<float, curveTableSize> table;
+    buildCurveTable (pts, getSmooth ? getSmooth() : 0.0f, table);
+    juce::Path line;
+    for (int i = 0; i < curveTableSize; ++i)
+    {
+        const auto q = toScreen ({ (float) i / (float) (curveTableSize - 1), table[(size_t) i] });
+        if (i == 0) line.startNewSubPath (q); else line.lineTo (q);
+    }
+    g.saveState();
+    g.reduceClipRegion (r.expanded (2.0f).toNearestInt());
+    juce::Path fill (line);
+    fill.lineTo (r.getBottomRight());
+    fill.lineTo (r.getBottomLeft());
+    fill.closeSubPath();
+    g.setColour (colour.withAlpha (0.12f));
+    g.fillPath (fill);
+    g.setColour (colour);
+    g.strokePath (line, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved));
+    g.restoreState();
+
+    for (size_t k = 0; k < pts.size(); ++k)
+    {
+        const auto q = toScreen (pts[k]);
+        g.setColour (theme::panel);
+        g.fillEllipse (q.x - 5.0f, q.y - 5.0f, 10.0f, 10.0f);
+        g.setColour ((int) k == dragging ? theme::textStrong : colour);
+        g.drawEllipse (q.x - 5.0f, q.y - 5.0f, 10.0f, 10.0f, 2.0f);
+    }
+    if (dragging >= 0 && dragging < (int) pts.size())
+    {
+        const auto q = pts[(size_t) dragging];
+        g.setColour (theme::textStrong);
+        g.setFont (theme::font (10.0f, true));
+        g.drawText ("in " + juce::String (floorDb + q.x * range, 1) + "  >  out " + juce::String (floorDb + q.y * range, 1) + " dB",
+                    r.reduced (6.0f).removeFromTop (14.0f), juce::Justification::centredLeft);
+    }
+}
+
+void CurveEditor::removePoint (int index)
+{
+    auto pts = getPoints();
+    if (index <= 0 || index >= (int) pts.size() - 1)
+        return;   // end points stay
+    pts.erase (pts.begin() + index);
+    setPoints (pts);
+    dragging = -1;
+    repaint();
+}
+
+void CurveEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (! getPoints || ! setPoints)
+        return;
+    auto pts = getPoints();
+    const int k = hit (e.position, pts);
+    if (e.mods.isPopupMenu())
+    {
+        if (k >= 0)
+            removePoint (k);
+        else
+        {
+            juce::PopupMenu menu;
+            menu.addItem (1, "Reset to linear");
+            menu.showMenuAsync ({}, [this] (int id)
+            {
+                if (id == 1 && setPoints)
+                {
+                    setPoints (defaultCurve());
+                    repaint();
+                }
+            });
+        }
+        return;
+    }
+    if (k >= 0)
+    {
+        dragging = k;
+        repaint();
+        return;
+    }
+    if ((int) pts.size() >= maxCurvePoints || ! plot().expanded (4.0f).contains (e.position))
+        return;
+    const auto n = fromScreen (e.position);
+    const auto at = std::upper_bound (pts.begin(), pts.end(), n.x, [] (float x, auto q) { return x < q.x; });
+    if (at == pts.begin() || at == pts.end())
+        return;
+    dragging = (int) (at - pts.begin());
+    pts.insert (at, n);
+    setPoints (pts);
+    repaint();
+}
+
+void CurveEditor::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging < 0 || ! getPoints)
+        return;
+    auto pts = getPoints();
+    if (dragging >= (int) pts.size())
+        return;
+    auto n = fromScreen (e.position);
+    const size_t k = (size_t) dragging;
+    if (k == 0)                    n.x = 0.0f;
+    else if (k == pts.size() - 1)  n.x = 1.0f;
+    else                           n.x = juce::jlimit (pts[k - 1].x + 0.001f, pts[k + 1].x - 0.001f, n.x);
+    pts[k] = n;
+    setPoints (pts);
+    repaint();
+}
+
+void CurveEditor::mouseUp (const juce::MouseEvent&)
+{
+    dragging = -1;
+    repaint();
+}
+
+void CurveEditor::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (getPoints)
+        removePoint (hit (e.position, getPoints()));
 }
 
 //==============================================================================

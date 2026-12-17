@@ -2,7 +2,9 @@
 
 #include <juce_core/juce_core.h>
 #include <array>
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace aptum
 {
@@ -14,13 +16,90 @@ inline constexpr int numFxSlots  = 6;
 inline constexpr int numFxParams = 5;
 
 /** Effect types (choice parameter order - append only, indices are saved in state). */
-enum FxType : int { FxNone = 0, FxReverb, FxChorus, FxDelay, FxPhaser, FxFlanger, FxRingMod, FxTremolo, FxDisperser, NumFxTypes };
+enum FxType : int { FxNone = 0, FxReverb, FxChorus, FxDelay, FxPhaser, FxFlanger, FxRingMod, FxTremolo, FxDisperser, FxCompressor, FxWaveshaper, NumFxTypes };
 
 enum FxReverbMode : int { ReverbSpring = 0, ReverbPlate, ReverbRoom, ReverbHall, ReverbVintageHall };
 enum FxChorusMode : int { ChorusI = 0, ChorusII, ChorusI_II };
 enum FxDelayMode  : int { DelayStereo = 0, DelayPingPong, DelayTape };
 enum FxFlangerMode : int { FlangerPositive = 0, FlangerNegative };
+enum FxCompMode  : int { CompPeak = 0, CompRms };
+enum FxShaperMode : int { ShaperRaw = 0, ShaperDcBlock };
 enum FxWaveMode   : int { FxWaveSine = 0, FxWaveTriangle, FxWaveSquare };   // ring mod carrier, tremolo shape
+
+//==============================================================================
+/** Waveshaper transfer curve: breakpoints in normalised level space (x = input, y = output, both 0..1
+    spanning floor..0 dB). Sorted by x, first point at x = 0, last at x = 1. */
+struct CurvePoint { float x = 0.0f, y = 0.0f; };
+inline constexpr int maxCurvePoints = 12;
+inline constexpr int curveTableSize = 512;
+
+inline std::vector<CurvePoint> defaultCurve() { return { { 0.0f, 0.0f }, { 1.0f, 1.0f } }; }
+
+/** Clamp, sort, pin the end points and limit the count. */
+inline std::vector<CurvePoint> sanitiseCurve (std::vector<CurvePoint> pts)
+{
+    for (auto& q : pts)
+        q = { juce::jlimit (0.0f, 1.0f, q.x), juce::jlimit (0.0f, 1.0f, q.y) };
+    std::stable_sort (pts.begin(), pts.end(), [] (auto a, auto b) { return a.x < b.x; });
+    if (pts.size() > (size_t) maxCurvePoints)
+        pts.erase (pts.begin() + maxCurvePoints - 1, pts.end() - 1);
+    if (pts.size() < 2)
+        return defaultCurve();
+    pts.front().x = 0.0f;
+    pts.back().x = 1.0f;
+    return pts;
+}
+
+inline juce::String curveToString (const std::vector<CurvePoint>& pts)
+{
+    juce::StringArray parts;
+    for (auto q : pts)
+        parts.add (juce::String (q.x, 4) + "," + juce::String (q.y, 4));
+    return parts.joinIntoString (";");
+}
+
+inline std::vector<CurvePoint> curveFromString (const juce::String& text)
+{
+    std::vector<CurvePoint> pts;
+    for (const auto& part : juce::StringArray::fromTokens (text, ";", {}))
+        pts.push_back ({ part.upToFirstOccurrenceOf (",", false, false).getFloatValue(),
+                         part.fromFirstOccurrenceOf (",", false, false).getFloatValue() });
+    return sanitiseCurve (std::move (pts));
+}
+
+/** Normalised output for curveTableSize evenly spaced inputs, with `smooth` (0..1) rounding the corners. */
+inline void buildCurveTable (const std::vector<CurvePoint>& pts, float smooth, std::array<float, curveTableSize>& table)
+{
+    std::array<float, curveTableSize> raw {};
+    size_t seg = 0;
+    for (int i = 0; i < curveTableSize; ++i)
+    {
+        const float x = (float) i / (float) (curveTableSize - 1);
+        if (pts.size() < 2) { raw[(size_t) i] = x; continue; }
+        while (seg + 2 < pts.size() && x > pts[seg + 1].x)
+            ++seg;
+        const auto a = pts[seg], b = pts[seg + 1];
+        const float f = b.x > a.x ? juce::jlimit (0.0f, 1.0f, (x - a.x) / (b.x - a.x)) : 1.0f;
+        raw[(size_t) i] = a.y + f * (b.y - a.y);
+    }
+    // Box blur; the ends are mirrored about their end points so the curve keeps its end values
+    const int w = juce::roundToInt (smooth * (float) curveTableSize * 0.1f);
+    if (w < 1) { table = raw; return; }
+    const int last = curveTableSize - 1;
+    auto at = [&raw, last] (int i)
+    {
+        if (i < 0)    return 2.0f * raw[0] - raw[(size_t) -i];
+        if (i > last) return 2.0f * raw[(size_t) last] - raw[(size_t) (2 * last - i)];
+        return raw[(size_t) i];
+    };
+    for (int i = 0; i < curveTableSize; ++i)
+    {
+        float sum = 0.0f;
+        for (int k = -w; k <= w; ++k)
+            sum += at (juce::jlimit (-last, 2 * last, i + k));
+        table[(size_t) i] = juce::jlimit (0.0f, 1.0f, sum / (float) (2 * w + 1));
+    }
+}
 
 struct FxSlotSettings
 {
@@ -29,6 +108,8 @@ struct FxSlotSettings
     int   mode = 0;
     float mix  = 0.5f;
     std::array<float, numFxParams> p {};
+    std::array<CurvePoint, maxCurvePoints> curve {};   // waveshaper
+    int curvePoints = 0;
 };
 
 //==============================================================================
@@ -57,6 +138,15 @@ namespace fxmap
     inline float disperserFeedback (float v) { return 0.9f * v; }
     /** Allpass corner of the Disperser at 48 kHz (intensity: 0 = ~3 kHz, 1 = ~75 Hz). */
     inline float disperserCoeff (float v)    { return 0.2f - 0.195f * juce::jlimit (0.0f, 1.0f, v); }
+
+    inline float compThresholdDb (float v) { return -60.0f * (1.0f - v); }     // -60..0 dB
+    inline float compRatio (float v)       { return expMap (v, 1.0f, 20.0f); }
+    inline float compAttackMs (float v)    { return expMap (v, 0.1f, 100.0f); }
+    inline float compReleaseMs (float v)   { return expMap (v, 5.0f, 2500.0f); }
+    inline float compMakeupDb (float v)    { return 24.0f * v; }
+
+    inline float shaperFloorDb (float v)   { return -96.0f + 84.0f * v; }      // -96..-12 dB
+    inline float shaperDriveDb (float v)   { return -24.0f + 48.0f * v; }      // pre / post gain
 
     /** Tempo divisions for the stepped "Sync" knob (index 0 = off, use the free rate / time). */
     struct Division { const char* name; double beats; };
@@ -131,6 +221,18 @@ inline const std::array<FxTypeInfo, NumFxTypes>& fxTypes()
           { 0.93f, 0.0f, (65.0f - 2.0f) / 98.0f, 0.0f }, 1.0f, false,
           "Long cascade of first-order all-passes: the low end is delayed far more than the highs, so bass harmonics smear into a hard, metallic chirp. "
           "Intensity = how far down it reaches, Feedback = ringing resonance, Poles = number of stages" },
+
+        { "VCA Compressor", { "Peak", "RMS" }, CompPeak,
+          { "Threshold", "Ratio", "Attack", "Release", "Makeup" },
+          { 0.7f, expInv (3.0f, 1.0f, 20.0f), expInv (10.0f, 0.1f, 100.0f), expInv (200.0f, 5.0f, 2500.0f), 0.1f }, 1.0f, false,
+          "Clean feed-forward VCA compressor with a 6 dB soft knee and stereo-linked detection. Peak or RMS detector. "
+          "Mix < 100 % gives parallel compression" },
+
+        { "Waveshaper", { "Raw", "DC Block" }, ShaperRaw,
+          { "Smooth", "Floor", "Pre Gain", "Post Gain", {} },
+          { 0.0f, 0.5f, 0.5f, 0.5f, 0.0f }, 1.0f, false,
+          "Level-domain shaper: draw the transfer curve (input level against output level in dB). Click to add a point, drag to move, "
+          "double-click or right-click a point to remove it. Floor = lowest level of the graph. DC Block removes the offset of asymmetric curves" },
     }};
     return types;
 }
@@ -181,6 +283,14 @@ inline juce::String fxParamText (int type, int index, float v)
                              case 2: return hz (ringLfoHz (v)); default: return pct (v); }
         case FxTremolo:
             switch (index) { case 0: return hz (tremRateHz (v)); case 1: return pct (v); case 2: return pct (v); default: return div (v); }
+        case FxCompressor:
+            switch (index) { case 0: return juce::String (compThresholdDb (v), 1) + " dB";
+                             case 1: return juce::String (compRatio (v), 1) + ":1";
+                             case 2: return ms (compAttackMs (v)); case 3: return ms (compReleaseMs (v));
+                             default: return "+" + juce::String (compMakeupDb (v), 1) + " dB"; }
+        case FxWaveshaper:
+            switch (index) { case 0: return pct (v); case 1: return juce::String (shaperFloorDb (v), 0) + " dB";
+                             default: return juce::String (shaperDriveDb (v), 1) + " dB"; }
         case FxDisperser:
             switch (index) { case 2: return juce::String (disperserPoles (v)); default: return pct (v); }
         default:

@@ -11,13 +11,13 @@
 #include "dsp/Effects.h"
 #include "PresetManager.h"
 
-class AptumAudioProcessor final : public juce::AudioProcessor
+class AptumAudioProcessor final : public juce::AudioProcessor, private juce::ValueTree::Listener
 {
 public:
     static constexpr int numVoices = 16;
 
     AptumAudioProcessor();
-    ~AptumAudioProcessor() override = default;
+    ~AptumAudioProcessor() override { apvts.state.removeListener (this); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -146,6 +146,20 @@ private:
 
     std::array<aptum::FxSlotSettings, aptum::numFxSlots> fxSettings() const;
     aptum::FxRack fxRack;
+
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override { refreshCurveCache(); }
+    void valueTreeRedirected (juce::ValueTree&) override { refreshCurveCache(); }
+    void refreshCurveCache();
+    struct CurveCache { std::array<aptum::CurvePoint, aptum::maxCurvePoints> pts {}; int count = 0; };
+    mutable juce::SpinLock curveLock;
+    std::array<CurveCache, aptum::numFxSlots> curveCache;                // written under curveLock
+    mutable std::array<CurveCache, aptum::numFxSlots> lastCurves;        // audio thread's copy if the lock is busy
+public:
+    /** Waveshaper curve of an FX slot (message thread). Stored in the plugin state, so it saves with the host session. */
+    std::vector<aptum::CurvePoint> getFxCurve (int slot) const;
+    void setFxCurve (int slot, std::vector<aptum::CurvePoint>);
+    float getFxReductionDb (int slot) const noexcept { return fxRack.getSlotReductionDb (slot); }
+private:
 
     aptum::Arpeggiator arp;
     aptum::ArpSettings arpSettings() const;

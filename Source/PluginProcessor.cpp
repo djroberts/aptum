@@ -10,6 +10,8 @@ AptumAudioProcessor::AptumAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "AptumState", createParameterLayout())
 {
+    apvts.state.addListener (this);
+    refreshCurveCache();
     auto get = [this] (const char* id)
     {
         auto* p = apvts.getRawParameterValue (id);
@@ -402,16 +404,54 @@ void AptumAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     masterGain.applyGain (buffer, numSamples);
 }
 
+std::vector<CurvePoint> AptumAudioProcessor::getFxCurve (int slot) const
+{
+    const auto text = apvts.state.getProperty (ParamIDs::fxCurveProp (slot)).toString();
+    return text.isEmpty() ? defaultCurve() : curveFromString (text);
+}
+
+void AptumAudioProcessor::setFxCurve (int slot, std::vector<CurvePoint> pts)
+{
+    pts = sanitiseCurve (std::move (pts));
+    if (pts.size() == 2 && pts[0].y == 0.0f && pts[1].y == 1.0f)
+        apvts.state.removeProperty (ParamIDs::fxCurveProp (slot), nullptr);
+    else
+        apvts.state.setProperty (ParamIDs::fxCurveProp (slot), curveToString (pts), nullptr);
+}
+
+void AptumAudioProcessor::refreshCurveCache()
+{
+    std::array<CurveCache, numFxSlots> fresh;
+    for (int s = 0; s < numFxSlots; ++s)
+    {
+        const auto pts = getFxCurve (s);
+        fresh[(size_t) s].count = (int) pts.size();
+        std::copy (pts.begin(), pts.end(), fresh[(size_t) s].pts.begin());
+    }
+    const juce::SpinLock::ScopedLockType lock (curveLock);
+    curveCache = fresh;
+}
+
 std::array<FxSlotSettings, numFxSlots> AptumAudioProcessor::fxSettings() const
 {
     std::array<FxSlotSettings, numFxSlots> out;
+    {
+        const juce::SpinLock::ScopedTryLockType tryLock (curveLock);
+        if (tryLock.isLocked())
+            lastCurves = curveCache;
+    }
+    for (size_t s = 0; s < (size_t) numFxSlots; ++s)
+    {
+        out[s].curve = lastCurves[s].pts;
+        out[s].curvePoints = lastCurves[s].count;
+    }
     for (size_t s = 0; s < (size_t) numFxSlots; ++s)
     {
         const auto& r = raw.fx[s];
         auto& f = out[s];
         f.type = juce::jlimit (0, NumFxTypes - 1, juce::roundToInt (r.type->load()));
         f.on   = r.on->load() > 0.5f;
-        f.mode = juce::jlimit (0, 3, juce::roundToInt (r.mode->load()));
+        f.mode = juce::jlimit (0, juce::jmax (0, fxInfo (f.type).modes.size() - 1), juce::roundToInt (r.mode->load()));
         f.mix  = r.mix->load();
         for (size_t k = 0; k < (size_t) numFxParams; ++k)
             f.p[k] = r.p[k]->load();

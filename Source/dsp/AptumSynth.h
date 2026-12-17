@@ -57,9 +57,10 @@ public:
 
         if (voice != nullptr)
         {
-            // Sounding voice: glide on overlap (or always); overlapping notes are legato (no retrigger)
+            // Sounding voice: glide on overlap (or always); Mono always retriggers the envelopes
+            // (Legato is the mode that joins the held note's envelope position)
             const float from = (overlap || always) ? voice->getPitchNote() : -1.0f;
-            voice->prepareNextStart (true, ! overlap, from);
+            voice->prepareNextStart (true, true, from);
         }
         else
         {

@@ -1,4 +1,6 @@
 #include "PresetManager.h"
+#include "Parameters.h"
+#include "dsp/FxTypes.h"
 
 namespace aptum
 {
@@ -52,6 +54,8 @@ void PresetManager::resetToDefaults()
         p->setValueNotifyingHost (p->getDefaultValue());
     for (int m = 0; m < numMacroNames; ++m)
         apvts.state.removeProperty (macroNameProp (m), nullptr);
+    for (int s = 0; s < numFxSlots; ++s)
+        apvts.state.removeProperty (ParamIDs::fxCurveProp (s), nullptr);
     apvts.state.setProperty (presetNameProp, "Init", nullptr);
 }
 
@@ -121,6 +125,15 @@ bool PresetManager::loadXml (const juce::XmlElement& xml, juce::StringArray* pro
             problems->add ("bad macro index " + e->getStringAttribute ("index"));
     }
 
+    for (auto* e : xml.getChildWithTagNameIterator ("Curve"))
+    {
+        const int s = e->getIntAttribute ("slot") - 1;
+        if (juce::isPositiveAndBelow (s, numFxSlots))
+            apvts.state.setProperty (ParamIDs::fxCurveProp (s), curveToString (curveFromString (e->getStringAttribute ("points"))), nullptr);
+        else if (problems != nullptr)
+            problems->add ("bad curve slot " + e->getStringAttribute ("slot"));
+    }
+
     apvts.state.setProperty (presetNameProp, xml.getStringAttribute ("name", "Untitled"), nullptr);
     return true;
 }
@@ -146,6 +159,14 @@ std::unique_ptr<juce::XmlElement> PresetManager::createXml (const juce::String& 
             auto* e = xml->createNewChildElement ("Macro");
             e->setAttribute ("index", m + 1);
             e->setAttribute ("name", n);
+        }
+
+    for (int s = 0; s < numFxSlots; ++s)
+        if (const auto pts = apvts.state.getProperty (ParamIDs::fxCurveProp (s)).toString(); pts.isNotEmpty())
+        {
+            auto* e = xml->createNewChildElement ("Curve");
+            e->setAttribute ("slot", s + 1);
+            e->setAttribute ("points", pts);
         }
 
     for (auto* p : apvts.processor.getParameters())

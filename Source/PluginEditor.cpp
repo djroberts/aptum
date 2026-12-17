@@ -69,7 +69,9 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
       routingSelector (p.apvts, ParamIDs::filterRouting, theme::filter2, "Filter 2 / 3: series (F2 then F3) or parallel (F2 + F3)"),
       matrix (p.apvts),
       arpPanel (p.apvts, [&p] { return p.getArp().getCurrentNote(); }, [&p] { return p.getArp().getCurrentStep(); }, theme::arp),
-      fxPanel (p.apvts),
+      fxPanel (p.apvts, { [&p] (int slot) { return p.getFxReductionDb (slot); },
+                          [&p] (int slot) { return p.getFxCurve (slot); },
+                          [&p] (int slot, std::vector<CurvePoint> pts) { p.setFxCurve (slot, std::move (pts)); } }),
       pageTabs ({ "SYNTH", "MOD", "FX" }, { theme::saw, theme::lfo, theme::tri }),
       master  (p.apvts, ParamIDs::masterGain, "Master",  theme::master),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)

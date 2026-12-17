@@ -362,13 +362,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             auto id = [s] (const juce::String& key) { return pid (fxID (s, key)); };
             const auto& info = fxInfo (defaultTypes[s]);
 
-            layout.add (std::make_unique<juce::AudioParameterChoice> (id ("type"), name + "Type", fxTypeNames(), defaultTypes[s]));
+            auto typeParam = std::make_unique<juce::AudioParameterChoice> (id ("type"), name + "Type", fxTypeNames(), defaultTypes[s]);
+            const juce::AudioParameterChoice* typeRaw = typeParam.get();   // heap object, stays valid inside the APVTS
+            layout.add (std::move (typeParam));
             layout.add (std::make_unique<juce::AudioParameterBool> (id ("on"), name + "On", false));
-            layout.add (std::make_unique<juce::AudioParameterInt> (id ("mode"), name + "Mode", 0, 4, info.defaultMode));
+            layout.add (std::make_unique<juce::AudioParameterInt> (id ("mode"), name + "Mode", 0, 4, info.defaultMode,
+                juce::AudioParameterIntAttributes().withStringFromValueFunction ([typeRaw] (int v, int)
+                {
+                    const auto& modes = fxInfo (typeRaw->getIndex()).modes;
+                    return juce::isPositiveAndBelow (v, modes.size()) ? modes[v] : juce::String (v);
+                })));
             layout.add (std::make_unique<juce::AudioParameterFloat> (id ("mix"), name + "Mix", Range (0.0f, 1.0f), info.defaultMix, percentAttr()));
             for (int k = 0; k < numFxParams; ++k)
                 layout.add (std::make_unique<juce::AudioParameterFloat> (id ("p" + juce::String (k + 1)), name + "Param " + juce::String (k + 1),
-                                                                         Range (0.0f, 1.0f), info.defaults[(size_t) k], percentAttr()));
+                    Range (0.0f, 1.0f), info.defaults[(size_t) k],
+                    Attr().withStringFromValueFunction ([typeRaw, k] (float v, int)
+                          {
+                              const int t = typeRaw->getIndex();
+                              return fxInfo (t).params[(size_t) k].isEmpty() ? juce::String() : fxParamText (t, k, v);
+                          })
+                          .withValueFromStringFunction ([] (const juce::String& txt) { return txt.getFloatValue() / 100.0f; })));
         }
     }
 

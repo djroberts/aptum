@@ -67,6 +67,43 @@ static float renderPeak (AptumAudioProcessor& p, int note, int blocks, bool& fin
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+
+    // Audition mode: AptumTests --render <patch.aptpreset> <out.wav>  (plays two chords, 24-bit stereo, 48 kHz)
+    if (argc >= 4 && juce::String (argv[1]) == "--render")
+    {
+        AptumAudioProcessor proc;
+        proc.prepareToPlay (48000.0, 512);
+        juce::StringArray problems;
+        if (! proc.presets.load (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), &problems))
+        {
+            std::cout << "load failed: " << problems.joinIntoString ("; ") << std::endl;
+            return 2;
+        }
+        const std::vector<std::vector<int>> chords { { 48, 55, 60, 64 }, { 46, 53, 58, 62 }, { 48, 55, 60, 64 } };
+        constexpr int noteBlocks = 150, tailBlocks = 40;   // 1.6 s held, 0.43 s of release
+        juce::AudioBuffer<float> block (2, 512), all (2, 512 * (noteBlocks + tailBlocks) * (int) chords.size());
+        int pos = 0;
+        for (auto& chord : chords)
+            for (int b = 0; b < noteBlocks + tailBlocks; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == 0)          for (int n : chord) midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+                if (b == noteBlocks) for (int n : chord) midi.addEvent (juce::MidiMessage::noteOff (1, n), 0);
+                block.clear();
+                proc.processBlock (block, midi);
+                for (int ch = 0; ch < 2; ++ch) all.copyFrom (ch, pos, block, ch, 0, 512);
+                pos += 512;
+            }
+        juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]));
+        out.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (new juce::FileOutputStream (out), 48000.0, 2, 24, {}, 0));
+        if (writer == nullptr) return 3;
+        writer->writeFromAudioSampleBuffer (all, 0, all.getNumSamples());
+        std::cout << "wrote " << out.getFullPathName() << std::endl;
+        return 0;
+    }
+
     const auto& bank = WavetableBank::instance();
     using Shape = WavetableBank::Shape;
 
@@ -1788,6 +1825,48 @@ int main (int argc, char** argv)
                        + " (gain " + juce::String (gainDb, 1) + " dB, peak " + juce::String (peak, 2)
                        + ", tail " + juce::String (tailEnergy, 4) + ")");
             }
+        }
+
+        // Waveshaper: a linear curve is transparent, a flat curve clamps the level, curves round-trip as text
+        {
+            FxRack rack;
+            rack.prepare (sr);
+            std::array<FxSlotSettings, numFxSlots> fx {};
+            fx[0] = { FxWaveshaper, true, ShaperRaw, 1.0f, fxInfo (FxWaveshaper).defaults };
+            fx[0].p[1] = 0.5f;   // floor -54 dB
+            fx[0].p[2] = fx[0].p[3] = 0.5f;   // 0 dB pre / post
+            auto run = [&] (float amp)
+            {
+                juce::AudioBuffer<float> buf (2, 512);
+                for (int b = 0; b < 4; ++b)
+                {
+                    for (int i = 0; i < 512; ++i)
+                        for (int ch = 0; ch < 2; ++ch)
+                            buf.setSample (ch, i, amp * std::sin (0.05f * (float) (b * 512 + i)));
+                    rack.process (buf, fx, 120.0);
+                }
+                return buf.getMagnitude (0, 512);
+            };
+            const float linear = run (0.25f);
+            check (std::abs (linear - 0.25f) < 0.01f, "Waveshaper: linear curve is transparent (" + juce::String (linear, 3) + ")");
+
+            const std::vector<CurvePoint> flat { { 0.0f, 0.4f }, { 1.0f, 0.4f } };   // output pinned to -54 + 0.4 * 54 = -32.4 dB
+            for (size_t i = 0; i < flat.size(); ++i) fx[0].curve[i] = flat[i];
+            fx[0].curvePoints = 2;
+            const float clamped = run (0.5f);
+            check (std::abs (juce::Decibels::gainToDecibels (clamped) + 32.4f) < 0.5f, "Waveshaper: flat curve pins the level (" + juce::String (juce::Decibels::gainToDecibels (clamped), 1) + " dB)");
+
+            const std::vector<CurvePoint> pts { { 0.0f, 0.1f }, { 0.4f, 0.7f }, { 1.0f, 0.9f } };
+            const auto back = curveFromString (curveToString (pts));
+            check (back.size() == 3 && std::abs (back[1].x - 0.4f) < 1e-3f && std::abs (back[2].y - 0.9f) < 1e-3f, "Waveshaper: curve text round-trip");
+
+            AptumAudioProcessor proc;
+            proc.setFxCurve (2, pts);
+            const auto xml = proc.presets.createXml ("t", "x");
+            proc.presets.resetToDefaults();
+            check (proc.getFxCurve (2).size() == 2, "Waveshaper: init resets the curve");
+            proc.presets.loadXml (*xml);
+            check (proc.getFxCurve (2).size() == 3, "Waveshaper: curve saved in a preset");
         }
 
         // Juno chorus: I / II / I+II differ; width 0 collapses to mono, width 1 is stereo

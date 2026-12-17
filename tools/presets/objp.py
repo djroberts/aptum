@@ -105,9 +105,11 @@ PP("OB Jump Brass", "The big Oberheim brass hit from Van Halen's Jump: two stack
 PP("Jump Stab", "A shorter, harder fanfare stab: same two-saw OB sound with a snappier envelope and more bite.",
    osc(1, saw=0.8, model=OBM, level=0.5), osc(2, saw=0.8, model=OBM, fine=12, level=0.5), env(1, 8, 220, 0.2, 110), env(2, 10, 220, 0.1, 100),
    flt(1, "SM LP", 900, 0.18, 0.15, 0.5), reverb(PLATE, 0.12, 1.4), fe=0.42)
-PP("1999 Hit", "Prince-style party stab: pulse and saw, quick open, big reverb. Short, bright and punchy.",
-   osc(1, pulse=0.8, pw=0.35, model=OBM, level=0.5), osc(2, saw=0.8, model=OBM, fine=8, level=0.45), env(1, 0, 260, 0.1, 140), env(2, 0, 220, 0.05, 120),
-   flt(1, "SM LP", 1100, 0.2, 0.1, 0.5), reverb(HALL, 0.2, 2), delay(STEREO, 0.12, 0.25, 0.4, "1/8"), fe=0.4)
+PP("1999 Hit", "Prince's 1999 synth: two pulses an octave apart, a strong filter envelope and a medium-rate LFO wobbling pitch, cutoff and pulse width around centre. Short release. Hold chords.",
+   osc(1, pulse=0.8, pw=0.5, model=OBM, level=0.5), osc(2, pulse=0.8, pw=0.5, model=OBM, octave=1, fine=5, level=0.45), env(1, 8, 500, 0.75, 70), env(2, 10, 600, 0.35, 70),
+   flt(1, "SM LP", 650, 0.22, 0.1, 0.5), lfo(1, "Triangle", 5.5, trigger="Free"), chorus(0, 0.25), reverb(PLATE, 0.14, 1.6), fe=0.45,
+   mods=[("LFO 1", F1, 0.12), ("LFO 1", "Voice Pitch", 0.006), ("LFO 1", PW1, 0.25), ("LFO 1", PW2, 0.25), ("Mod Wheel", "LFO 1 Volume", 0.5)],
+   macros=[BRIGHT(0.3), ("Wobble Speed", [("LFO 1 Rate", 0.3)]), ("Wobble Depth", [("LFO 1 Volume", 0.0)])], master=-12)
 PP("Purple Pad", "Warm, slightly woozy chord pad with slow swell and PWM drift, in the Purple Rain mold.",
    osc(1, pulse=0.8, pw=0.45, model=OBM, level=0.5), osc(2, saw=0.8, model=OBM, fine=9, level=0.45), env(1, 450, 700, 0.9, 1100), env(2, 400, 900, 0.6, 900),
    flt(1, "SM LP", 1300, 0.12, 0, 0.5), lfo(1, "Triangle", 0.35, trigger="Free"), chorus(2, 0.4), reverb(HALL, 0.35, 4), fe=0.15,

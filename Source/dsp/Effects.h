@@ -2,6 +2,7 @@
 
 #include "FxTypes.h"
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -35,6 +36,8 @@ public:
     virtual void reset() = 0;
     virtual void process (const float* inL, const float* inR, float* wetL, float* wetR, int n,
                           const FxSlotSettings&, double bpm) = 0;
+    /** Gain reduction in dB (>= 0) for effects with a meter, else 0. Read from the UI thread. */
+    virtual float getReductionDb() const { return 0.0f; }
 };
 
 std::unique_ptr<Effect> createEffect (int type);
@@ -54,6 +57,9 @@ public:
     void process (juce::AudioBuffer<float>&, const std::array<FxSlotSettings, numFxSlots>&, double bpm);
 
     /** True if any slot is on with an effect (tail reporting). */
+    /** Current gain reduction (dB) shown on a slot's LEDs; 0 when the slot has no meter or is off. */
+    float getSlotReductionDb (int slot) const noexcept { return meters[(size_t) slot].load (std::memory_order_relaxed); }
+
     static bool anyActive (const std::array<FxSlotSettings, numFxSlots>&);
 
 private:
@@ -67,9 +73,10 @@ private:
         float mix = -1.0f;   // smoothed per chunk
     };
 
-    void processSlot (Slot&, const FxSlotSettings&, float* l, float* r, int n, double bpm);
+    void processSlot (int index, Slot&, const FxSlotSettings&, float* l, float* r, int n, double bpm);
 
     std::array<Slot, numFxSlots> slots;
+    std::array<std::atomic<float>, numFxSlots> meters {};
     std::array<float, chunk> wetL {}, wetR {}, tmpR {};
     double sampleRate = 48000.0;
     float fadeStep = 0.002f;

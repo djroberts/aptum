@@ -1,4 +1,5 @@
 #include "Effects.h"
+#include "VcaCompressor.h"
 #include "VintageVerb.h"
 
 namespace aptum
@@ -752,6 +753,113 @@ private:
 };
 
 //==============================================================================
+class Compressor final : public Effect
+{
+public:
+    void prepare (double sr) override { comp.prepare (sr); }
+    void reset() override { comp.reset(); }
+    float getReductionDb() const override { return (float) comp.getBlockPeakReductionDb(); }
+
+    void process (const float* inL, const float* inR, float* wetL, float* wetR, int n,
+                  const FxSlotSettings& s, double) override
+    {
+        using namespace fxmap;
+        std::copy (inL, inL + n, wetL);
+        std::copy (inR, inR + n, wetR);
+        comp.setControls (compThresholdDb (s.p[0]), compRatio (s.p[1]), compAttackMs (s.p[2]),
+                          compReleaseMs (s.p[3]), 6.0, 0.0, compMakeupDb (s.p[4]), s.mode == CompRms ? 1 : 0);
+        float* ch[2] { wetL, wetR };
+        comp.process (ch, 2, n);
+    }
+
+private:
+    VcaCompressor comp;
+};
+
+//==============================================================================
+/** Memoryless level-domain shaper: |x| in dB (floor..0) is mapped through the drawn curve, the sign is kept.
+    Below the floor the curve's first gain continues linearly; above 0 dB it continues at unity slope. */
+class Waveshaper final : public Effect
+{
+public:
+    void prepare (double sr) override { sampleRate = sr; reset(); }
+    void reset() override { dcIn = dcOut = { 0.0f, 0.0f }; builtPoints = -1; }
+
+    void process (const float* inL, const float* inR, float* wetL, float* wetR, int n,
+                  const FxSlotSettings& s, double) override
+    {
+        using namespace fxmap;
+        const float smooth = s.p[0];
+        const float floorDb = shaperFloorDb (s.p[1]);
+        bool changed = smooth != builtSmooth || s.curvePoints != builtPoints;
+        for (int i = 0; i < s.curvePoints && ! changed; ++i)
+            changed = s.curve[(size_t) i].x != built[(size_t) i].x || s.curve[(size_t) i].y != built[(size_t) i].y;
+        if (changed)
+        {
+            std::vector<CurvePoint> pts (s.curve.begin(), s.curve.begin() + s.curvePoints);
+            if (pts.size() < 2) pts = defaultCurve();
+            buildCurveTable (pts, smooth, table);
+            built = s.curve;
+            builtPoints = s.curvePoints;
+            builtSmooth = smooth;
+        }
+
+        const float pre = juce::Decibels::decibelsToGain (shaperDriveDb (s.p[2]));
+        const float post = juce::Decibels::decibelsToGain (shaperDriveDb (s.p[3]));
+        const bool dcBlock = s.mode == ShaperDcBlock;
+        const float range = -floorDb;
+        const float floorLin = juce::Decibels::decibelsToGain (floorDb);
+        const float floorGain = juce::Decibels::decibelsToGain (floorDb + table[0] * range) / floorLin;
+        const float topDb = floorDb + table[curveTableSize - 1] * range;
+        const float dcR = 1.0f - twoPi * 10.0f / (float) sampleRate;
+
+        const float* in[2] { inL, inR };
+        float* out[2] { wetL, wetR };
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < n; ++i)
+            {
+                const float d = in[c][i] * pre;
+                const float a = std::abs (d);
+                float y;
+                if (a <= floorLin)
+                    y = d * floorGain;
+                else
+                {
+                    const float db = 20.0f * std::log10 (a);
+                    float outDb;
+                    if (db >= 0.0f)
+                        outDb = topDb + db;
+                    else
+                    {
+                        const float u = (db - floorDb) / range * (float) (curveTableSize - 1);
+                        const int k = juce::jlimit (0, curveTableSize - 2, (int) u);
+                        const float f = u - (float) k;
+                        outDb = floorDb + (table[(size_t) k] + f * (table[(size_t) k + 1] - table[(size_t) k])) * range;
+                    }
+                    y = std::copysign (std::pow (10.0f, outDb * 0.05f), d);
+                }
+                y *= post;
+                if (dcBlock)
+                {
+                    const float o = y - dcIn[(size_t) c] + dcR * dcOut[(size_t) c];
+                    dcIn[(size_t) c] = y;
+                    dcOut[(size_t) c] = o;
+                    y = o;
+                }
+                out[c][i] = y;
+            }
+    }
+
+private:
+    double sampleRate = 48000.0;
+    std::array<float, curveTableSize> table {};
+    std::array<CurvePoint, maxCurvePoints> built {};
+    int builtPoints = -1;
+    float builtSmooth = -1.0f;
+    std::array<float, 2> dcIn {}, dcOut {};
+};
+
+//==============================================================================
 std::unique_ptr<Effect> createEffect (int type)
 {
     switch (type)
@@ -764,6 +872,8 @@ std::unique_ptr<Effect> createEffect (int type)
         case FxRingMod: return std::make_unique<RingMod>();
         case FxTremolo: return std::make_unique<Tremolo>();
         case FxDisperser: return std::make_unique<Disperser>();
+        case FxCompressor: return std::make_unique<Compressor>();
+        case FxWaveshaper: return std::make_unique<Waveshaper>();
         default:        return nullptr;
     }
 }
@@ -827,7 +937,7 @@ void FxRack::process (juce::AudioBuffer<float>& buffer, const std::array<FxSlotS
             std::copy (l, l + n, tmpR.begin());
 
         for (size_t s = 0; s < slots.size(); ++s)
-            processSlot (slots[s], settings[s], l, r, n, bpm);
+            processSlot ((int) s, slots[s], settings[s], l, r, n, bpm);
 
         if (right == nullptr)
             for (int i = 0; i < n; ++i)
@@ -835,7 +945,7 @@ void FxRack::process (juce::AudioBuffer<float>& buffer, const std::array<FxSlotS
     }
 }
 
-void FxRack::processSlot (Slot& slot, const FxSlotSettings& s, float* l, float* r, int n, double bpm)
+void FxRack::processSlot (int index, Slot& slot, const FxSlotSettings& s, float* l, float* r, int n, double bpm)
 {
     // Type change: fade the old engine out first, then switch and start the new one clean
     if (slot.current != s.type && slot.fade <= 0.0f)
@@ -843,7 +953,10 @@ void FxRack::processSlot (Slot& slot, const FxSlotSettings& s, float* l, float* 
 
     const bool wanted = s.on && s.type != FxNone && slot.current == s.type;
     if (! wanted && slot.fade <= 0.0f)
+    {
+        meters[(size_t) index].store (0.0f, std::memory_order_relaxed);
         return;
+    }
 
     auto* engine = slot.engines[(size_t) juce::jlimit (0, NumFxTypes - 1, slot.current)].get();
     if (engine == nullptr)
@@ -855,6 +968,7 @@ void FxRack::processSlot (Slot& slot, const FxSlotSettings& s, float* l, float* 
         engine->reset();
 
     engine->process (l, r, wetL.data(), wetR.data(), n, s, bpm);
+    meters[(size_t) index].store (engine->getReductionDb(), std::memory_order_relaxed);
 
     const float mixTarget = juce::jlimit (0.0f, 1.0f, s.mix);
     slot.mix = slot.mix < 0.0f ? mixTarget : slot.mix + 0.3f * (mixTarget - slot.mix);

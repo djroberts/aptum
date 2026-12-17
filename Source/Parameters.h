@@ -111,9 +111,12 @@ namespace ParamIDs
     inline juce::String arpAccentID (int step) { return "arp_accent" + juce::String (step + 1); }
 
     /** FX slot parameter ID (slot 0..5), e.g. fxID (0, "type") -> "fx1_type".
-        Keys: type, on, mode, mix, p1..p4 (generic 0..1, meaning depends on the type - see dsp/FxTypes.h). */
+        Keys: type, on, mode, mix, p1..p5 (generic 0..1, meaning depends on the type - see dsp/FxTypes.h). */
     inline juce::String fxID (int slot, const juce::String& key) { return "fx" + juce::String (slot + 1) + "_" + key; }
-    inline const juce::StringArray fxKeys { "type", "on", "mode", "mix", "p1", "p2", "p3", "p4" };
+    inline const juce::StringArray fxKeys { "type", "on", "mode", "mix", "p1", "p2", "p3", "p4", "p5" };
+
+    /** Plugin-state property holding a slot's waveshaper curve ("x,y;x,y;..."); absent = linear. */
+    inline juce::String fxCurveProp (int slot) { return "fx" + juce::String (slot + 1) + "_curve"; }
 
     /** Macro knob (macro 0..3): a global 0..1 mod source. */
     inline juce::String macroID (int m) { return "macro" + juce::String (m + 1); }

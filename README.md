@@ -1,9 +1,9 @@
 # Aptum
 
-A polyphonic "bread & butter" synth by **Gargoyle**. Aptum is built around a clean, bright, white-based
-interface and a voice that can go from glassy digital tones to gritty analog-style sounds.
+A polyphonic synth by **Gargoyle**, forged for sounds that hit hard and sit right in the mix. Aptum pairs a
+clean, bright, white-based interface with a voice that moves from glassy digital tones to gritty analog-style growl.
 
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 - **Formats:** VST3, AU (macOS), CLAP
 - **Platforms:** macOS (universal: Apple Silicon + Intel), Windows (VST3, CLAP)
 - **Built with:** JUCE 8
