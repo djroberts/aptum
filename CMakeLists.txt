@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 # Single source of truth for the plugin version. JUCE takes this into the
 # VST3/AU/CLAP bundle metadata. Bump it via the commit workflow in CLAUDE.md.
-project(Aptum VERSION 1.2.0 LANGUAGES C CXX)
+project(Aptum VERSION 1.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
