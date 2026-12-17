@@ -613,6 +613,8 @@ P(C, "Thunder Rumble", "Low pink noise and a sub swell with a long random rumble
   macros=[("Crack", [(F1, 0.35)]), ("Distance", [("Env 1 Attack", 0.3)])])
 
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'more.py')).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jn60.py')).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'objp.py')).read())
 
 # ---------------------------------------------------------------- write
 def fmt(v):

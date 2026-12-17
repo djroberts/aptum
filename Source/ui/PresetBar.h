@@ -81,6 +81,10 @@ private:
     std::optional<int> currentEntry() const
     {
         const auto name = manager.getCurrentName();
+        // Prefer the file we loaded ourselves: patch names are only unique within a category
+        for (size_t i = 0; i < entries.size(); ++i)
+            if (entries[i].name == name && entries[i].file == lastLoaded)
+                return (int) i;
         for (size_t i = 0; i < entries.size(); ++i)
             if (entries[i].name == name)
                 return (int) i;
@@ -91,7 +95,8 @@ private:
     {
         if (! juce::isPositiveAndBelow (index, (int) entries.size()))
             return;
-        manager.load (entries[(size_t) index].file);
+        lastLoaded = entries[(size_t) index].file;
+        manager.load (lastLoaded);
         repaint();
     }
 
@@ -175,6 +180,7 @@ private:
     juce::TextButton prevButton { "<" }, nextButton { ">" };
     juce::Rectangle<int> nameArea;
     juce::String shownName;
+    juce::File lastLoaded;
     std::unique_ptr<juce::FileChooser> chooser;
 };
 

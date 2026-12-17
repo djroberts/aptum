@@ -94,6 +94,8 @@ private:
 
     std::vector<std::pair<aptum::Knob*, int>> knobDests;   // every modulatable knob and its destination
 
+    juce::String tagline;   // picked once per editor, shown under "GARGOYLE" in the header
+
     juce::Rectangle<int> headerArea, macroArea, sourcesArea, oscArea, envArea, lfoArea, filterPanel, matrixArea, arpArea, fxArea, keyboardPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AptumMainView)

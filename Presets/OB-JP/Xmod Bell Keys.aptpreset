@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Xmod Bell Keys" category="OB-JP" author="Aptum Factory" version="1">
+  <Description>Cross-modulated sines with a falling index: glassy, clangorous keys. Classic Jupiter metal tones.</Description>
+  <Macro index="1" name="Metal"/>
+  <Macro index="2" name="Decay"/>
+  <Macro index="3" name="Tone"/>
+  <Param id="osc1_saw_on" value="off"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc2_saw_on" value="off"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="on"/>
+  <Param id="osc2_sine_level" value="0.85"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_model" value="Curtis 3340"/>
+  <Param id="osc2_level" value="0.8"/>
+  <Param id="osc3_saw_on" value="off"/>
+  <Param id="osc3_pulse_on" value="off"/>
+  <Param id="osc3_sine_on" value="on"/>
+  <Param id="osc3_sine_level" value="0.8"/>
+  <Param id="osc3_tri_on" value="off"/>
+  <Param id="osc3_octave" value="1"/>
+  <Param id="osc3_level" value="0"/>
+  <Param id="osc2_xmod" value="0.22"/>
+  <Param id="amp_attack" value="0"/>
+  <Param id="amp_decay" value="1400"/>
+  <Param id="amp_sustain" value="0"/>
+  <Param id="amp_release" value="1500"/>
+  <Param id="env2_attack" value="0"/>
+  <Param id="env2_decay" value="700"/>
+  <Param id="env2_sustain" value="0"/>
+  <Param id="env2_release" value="500"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JP-8 LP 12"/>
+  <Param id="filter1_cutoff" value="9000"/>
+  <Param id="filter1_res" value="0"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.5"/>
+  <Param id="fx5_on" value="on"/>
+  <Param id="fx5_mode" value="1"/>
+  <Param id="fx5_mix" value="0.18"/>
+  <Param id="fx5_p1" value="0.6841"/>
+  <Param id="fx5_p2" value="0.4082"/>
+  <Param id="fx5_p3" value="0.5"/>
+  <Param id="fx5_p4" value="0.5333"/>
+  <Param id="fx5_p5" value="0"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="1"/>
+  <Param id="fx6_mix" value="0.28"/>
+  <Param id="fx6_p1" value="0.6614"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Osc 2 X-Mod"/>
+  <Param id="mod1_amt" value="0.4"/>
+  <Param id="mod2_src" value="Velocity"/>
+  <Param id="mod2_dst" value="Osc 2 X-Mod"/>
+  <Param id="mod2_amt" value="0.15"/>
+  <Param id="mod3_src" value="Macro 1"/>
+  <Param id="mod3_dst" value="Osc 2 X-Mod"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="mod4_src" value="Macro 2"/>
+  <Param id="mod4_dst" value="Env 1 Decay"/>
+  <Param id="mod4_amt" value="0.3"/>
+  <Param id="mod5_src" value="Macro 3"/>
+  <Param id="mod5_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod5_amt" value="0.2"/>
+</AptumPreset>

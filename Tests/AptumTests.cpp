@@ -1585,7 +1585,7 @@ int main (int argc, char** argv)
         }
         // Rate shifts the rate on top of key tracking: +24 st on a C2 matches a C4 with rate 0 (arcade, key 100 %)
         {
-            NoiseGen g; NoiseSettings s; s.type = NoiseArcade; s.level = 1.0f; s.rate = 24.0f;
+            NoiseGen g; NoiseSettings s; s.type = NoiseArcade; s.level = 1.0f; s.keyTrack = 1.0f; s.rate = 24.0f;
             g.prepare (48000.0, 1234u);
             std::fill (l.begin(), l.end(), 0.0f); std::fill (r.begin(), r.end(), 0.0f);
             for (int off = 0; off < n; off += 32) g.render (s, -24.0, l.data() + off, r.data() + off, 32, env.data() + off);

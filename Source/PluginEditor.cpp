@@ -28,6 +28,29 @@ namespace
 }
 
 //==============================================================================
+namespace
+{
+    const char* const taglines[] {
+        "this synth runs on vibes and 9 volts",
+        "100% oscillator, 0% regret",
+        "my other synth is a toaster",
+        "ask your keyboard how it's doing",
+        "sounds like a dolphin wearing a hat",
+        "the knobs are load-bearing",
+        "the waveform is my emotional support",
+        "now 40% less sad",
+        "fully compatible with your cat",
+        "legally a toaster in 3 states",
+        "tuned by a goose",
+        "i asked the sawtooth nicely",
+        "the filter is a rumour",
+        "zero moons, many oscillators",
+        "it hums because it likes you",
+        "runs on pure spite",
+    };
+}
+
+//==============================================================================
 AptumMainView::AptumMainView (AptumAudioProcessor& p)
     : processor (p),
       sub1Card (p.apvts, 0, theme::sub1),
@@ -52,6 +75,8 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     tooltips.setOpaque (false);   // rounded bubble + shadow: let the view show through the corners
+
+    tagline = taglines[juce::Random::getSystemRandom().nextInt ((int) std::size (taglines))];
 
     const juce::Colour oscAccents[] = { theme::saw, theme::pulse, theme::tri };
     for (int i = 0; i < numOscs; ++i)
@@ -374,7 +399,7 @@ void AptumMainView::paint (juce::Graphics& g)
     g.setFont (theme::font (11.0f, true).withExtraKerningFactor (0.25f));
     g.drawText ("GARGOYLE", brand.removeFromTop (brand.getHeight() * 0.5f), juce::Justification::bottomLeft);
     g.setFont (theme::font (11.0f));
-    g.drawText ("bread & butter poly synth", brand, juce::Justification::topLeft);
+    g.drawText (tagline, brand, juce::Justification::topLeft);
 
     // Upper row: depends on the page
     switch (pageTabs.getSelected())
