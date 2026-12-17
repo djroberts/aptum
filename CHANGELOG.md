@@ -3,6 +3,11 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [1.1.6] - 2026-12-17
+
+### Fixed
+- CI: installers are now published to the GitHub release on every push to `main` (release tag taken from the version in `CMakeLists.txt`), so the README download link has files without manually pushing a tag.
+
 ## [1.1.5] - 2026-12-17
 
 ### Changed
