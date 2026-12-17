@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Supersaw Anthem" category="Leads" author="Aptum Factory" version="1">
+  <Description>Seven-voice supersaw an octave stacked, bright and wide with a big hall and dotted delay. Festival leads in one key press.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Detune"/>
+  <Macro index="3" name="Octave"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_unison" value="7"/>
+  <Param id="osc1_detune" value="28"/>
+  <Param id="osc1_spread" value="1"/>
+  <Param id="osc1_level" value="0.5"/>
+  <Param id="osc2_saw_on" value="on"/>
+  <Param id="osc2_saw_level" value="0.8"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="off"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_unison" value="5"/>
+  <Param id="osc2_detune" value="20"/>
+  <Param id="osc2_spread" value="1"/>
+  <Param id="osc2_octave" value="1"/>
+  <Param id="osc2_level" value="0.25"/>
+  <Param id="amp_attack" value="3"/>
+  <Param id="amp_decay" value="0"/>
+  <Param id="amp_sustain" value="1"/>
+  <Param id="amp_release" value="350"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JP-8 LP 24"/>
+  <Param id="filter1_cutoff" value="6500"/>
+  <Param id="filter1_res" value="0.1"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.2"/>
+  <Param id="fx5_on" value="on"/>
+  <Param id="fx5_mode" value="1"/>
+  <Param id="fx5_mix" value="0.22"/>
+  <Param id="fx5_p1" value="0.6841"/>
+  <Param id="fx5_p2" value="0.4592"/>
+  <Param id="fx5_p3" value="0.5"/>
+  <Param id="fx5_p4" value="0.5333"/>
+  <Param id="fx5_p5" value="0"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="3"/>
+  <Param id="fx6_mix" value="0.25"/>
+  <Param id="fx6_p1" value="0.6614"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="master_gain" value="-4"/>
+  <Param id="mod1_src" value="Velocity"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.08"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.15"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Osc 1 Detune"/>
+  <Param id="mod3_amt" value="0.25"/>
+  <Param id="mod4_src" value="Macro 2"/>
+  <Param id="mod4_dst" value="Osc 2 Detune"/>
+  <Param id="mod4_amt" value="0.25"/>
+  <Param id="mod5_src" value="Macro 3"/>
+  <Param id="mod5_dst" value="Osc 2 Level"/>
+  <Param id="mod5_amt" value="0.4"/>
+</AptumPreset>

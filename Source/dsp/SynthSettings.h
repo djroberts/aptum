@@ -45,7 +45,7 @@ struct Osc1Settings
 /** Sub oscillator waveforms (choice parameter order - append only, indices are saved in state). */
 enum SubWave : int { SubSine = 0, SubTri, SubPulse, SubSaw, NumSubWaves };
 
-/** Sub oscillator: locked to the Osc 1 base accumulator, 0..3 octaves down. */
+/** Sub oscillator: locked to the Osc 1 base accumulator, -3..+3 octaves (positive = down). */
 struct SubSettings
 {
     bool  on    = false;
@@ -56,11 +56,12 @@ struct SubSettings
     int   model = 0;      // AnalogModel
     int   ampEnv = 0;     // envelope index 0..numEnvs-1
     float pan   = 0.0f;   // -1..1
-    int   octave = 1;     // octaves below Osc 1: 0..3 (param value is the negative)
+    int   octave = 1;     // octaves below Osc 1: -3..3 (param value is the negative; negative = above)
     int   output = OutFilter1;   // SourceOutput
 };
 
-inline constexpr int numSubs = 2;   // sub 1 defaults to -1 octave, sub 2 to -2
+inline constexpr int numSubs = 2;
+inline constexpr int numNoises = 2;   // sub 1 defaults to -1 octave, sub 2 to -2
 
 /** Noise colours (choice parameter order - append only, indices are saved in state). */
 enum NoiseType : int { NoiseWhite = 0, NoisePink, NoiseArcade, NumNoiseTypes };
@@ -73,7 +74,7 @@ struct NoiseSettings
     float level  = 0.5f;
     float tone   = 0.0f;   // -1 (dark) .. 0 (flat) .. +1 (bright)
     float pan    = 0.0f;   // -1..1
-    float keyTrack = 1.0f; // 0..1: how much the noise rate follows the played note
+    float keyTrack = 0.0f; // 0..1: how much the noise rate follows the played note
     float rate   = 0.0f;   // semitones, shifts the noise rate (-48..48)
     int   ampEnv = 0;      // envelope index 0..numEnvs-1
     int   output = OutFilter1;   // SourceOutput
@@ -118,6 +119,18 @@ enum FilterType : int
     FilterSteinerLp,    // Steiner-Parker Synthacon: 12 dB diode-bridge multimode, diode-clipped feedback, screams
     FilterSteinerBp,    //   same core, band-pass node
     FilterSteinerHp,    //   same core, high-pass node
+    FilterDisperser,    // Misc: cascade of first-order all-passes (cutoff = corner, res = feedback)
+    FilterCombPos,      // Misc: feedback comb, pitch = cutoff, res = feedback (positive)
+    FilterCombNeg,      //   feedback comb, inverted feedback (hollow, odd harmonics)
+    FilterCombFf,       //   feed-forward comb (notches), res = depth
+    FilterDistComb,     //   feedback comb with a damped tanh in the loop (res = feedback / drive)
+    FilterNotch,        //   12 dB band-reject, res = narrower
+    FilterDualBp,       //   two band-passes an octave apart around the cutoff
+    FilterDualNotch,    //   two notches an octave apart around the cutoff
+    FilterFormantA,     //   two-band vowel formant filter "ah"; cutoff shifts the formants (1 kHz = natural)
+    FilterFormantI,     //   vowel "ee"
+    FilterFormantU,     //   vowel "oo"
+    FilterSampleHold,   //   sample-and-hold decimator, cutoff = hold rate
     NumFilterTypes
 };
 
@@ -135,6 +148,8 @@ struct FilterSettings
     float drive    = 0.0f;       // 0..1
     float keyTrack = 0.0f;       // 0..1 (1 = cutoff follows the keyboard 1:1)
     float volume   = 1.0f;       // linear output gain
+    float pan      = 0.0f;       // -1..1 stereo balance of the filter output
+    int   poles    = 48;         // 1..100 all-pass stages (Disperser only, not modulatable)
 };
 
 //==============================================================================
@@ -165,6 +180,7 @@ struct LfoSettings
 // Modulation matrix
 
 inline constexpr int numModSlots = 16;
+inline constexpr int numMacros = 4;
 
 /** Choice parameter order - append only. */
 enum ModSource : int
@@ -173,6 +189,7 @@ enum ModSource : int
     SrcEnv1, SrcEnv2, SrcEnv3, SrcEnv4,
     SrcLfo1, SrcLfo2, SrcLfo3, SrcLfo4,
     SrcVelocity, SrcNote, SrcModWheel, SrcAftertouch, SrcPitchBend, SrcRandom,
+    SrcMacro1, SrcMacro2, SrcMacro3, SrcMacro4,
     NumModSources
 };
 
@@ -193,6 +210,8 @@ struct BlockInfo
     std::array<double, numLfos> freePhase {};       // free-running LFO clocks at block start
     std::array<double, numLfos> rateHz {};          // effective rate (sync resolved)
     float modWheel = 0.0f;                          // 0..1
+    std::array<float, numMacros> macros {};         // macro knobs 0..1
+    float bendUp = 2.0f, bendDown = 2.0f;           // pitch wheel range in semitones
     float pressure = 0.0f;                          // channel aftertouch 0..1
 };
 
@@ -222,7 +241,7 @@ struct SynthSettings
     std::array<Osc1Settings, numOscs> osc;
     OscLinkSettings link;
     std::array<SubSettings, numSubs> subs;   // locked to osc[0]
-    NoiseSettings noise;
+    std::array<NoiseSettings, numNoises> noises;
     VoicingSettings voicing;
     std::array<EnvSettings, numEnvs> envs;
     std::array<FilterSettings, numFilters> filters;

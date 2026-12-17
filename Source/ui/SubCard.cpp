@@ -107,8 +107,7 @@ void SubWaveSelector::mouseDown (const juce::MouseEvent& e)
 
 //==============================================================================
 SubCard::SubCard (juce::AudioProcessorValueTreeState& state, int subIndex, juce::Colour c)
-    : title ("SUB " + juce::String (subIndex + 1)),
-      accent (c),
+    : accent (c),
       selector (*state.getParameter (ParamIDs::sub[subIndex].wave), c),
       model (state, ParamIDs::sub[subIndex].model, c),
       envSelector (state, ParamIDs::sub[subIndex].env, c, "Amp envelope"),
@@ -120,6 +119,7 @@ SubCard::SubCard (juce::AudioProcessorValueTreeState& state, int subIndex, juce:
       pan   (state, ParamIDs::sub[subIndex].pan,   "Pan",   c)
 {
     toggle.setColour (juce::ToggleButton::tickColourId, accent);
+    toggle.setTooltip ("Sub on / off");
     toggle.onStateChange = [this] { updateLook(); };
     selector.onChange = [this] { updateLook(); };
 
@@ -133,7 +133,7 @@ SubCard::SubCard (juce::AudioProcessorValueTreeState& state, int subIndex, juce:
 void SubCard::updateLook()
 {
     const bool on = toggle.getToggleState();
-    const float alpha = on ? 1.0f : 0.45f;
+    const float alpha = on ? 1.0f : theme::disabledAlpha;
 
     selector.setAlpha (alpha);
     model.setAlpha (alpha);
@@ -150,54 +150,48 @@ void SubCard::updateLook()
 
 void SubCard::paint (juce::Graphics& g)
 {
-    auto b = getLocalBounds().toFloat().reduced (1.0f);
-    const bool on = toggle.getToggleState();
-
-    g.setColour (on ? accent.withAlpha (0.06f) : theme::grid.withAlpha (0.5f));
-    g.fillRoundedRectangle (b, 12.0f);
-    g.setColour (on ? accent.withAlpha (0.35f) : theme::panelBorder);
-    g.drawRoundedRectangle (b, 12.0f, 1.2f);
-
-    auto header = b.reduced (12.0f, 0.0f).removeFromTop (34.0f);
-    g.setColour (on ? theme::textStrong : theme::textMuted);
-    g.setFont (theme::font (13.0f, true));
-    g.drawText (title, header, juce::Justification::centredLeft);
-
     g.setColour (theme::textMuted);
     g.setFont (theme::font (10.5f, true));
+    g.drawText ("MODEL", modelLabelBounds, juce::Justification::centredLeft);
     g.drawText ("ENV", envLabelBounds, juce::Justification::centredLeft);
     g.drawText ("OUT", outLabelBounds, juce::Justification::centredLeft);
 }
 
 void SubCard::resized()
 {
-    auto b = getLocalBounds().reduced (10, 0);
-    auto header = b.removeFromTop (34);
-    toggle.setBounds (header.removeFromRight (40).withSizeKeepingCentre (40, 20));
-    header.removeFromRight (6);
-    header.removeFromLeft (52);   // title
-    model.setBounds (header.withSizeKeepingCentre (header.getWidth(), 22));
-
-    selector.setBounds (b.removeFromTop (28).reduced (2, 0));
+    auto b = getLocalBounds().reduced (18, 0);
+    auto titleRow = b.removeFromTop (40);
+    toggle.setBounds (titleRow.removeFromRight (40).withSizeKeepingCentre (40, 20).translated (0, 2));
+    b.removeFromBottom (14);
     b.removeFromTop (6);
 
-    auto envRow = b.removeFromTop (22).reduced (2, 0);
-    const int half = envRow.getWidth() / 2;
-    auto envHalf = envRow.removeFromLeft (half);
-    envRow.removeFromLeft (8);
-    envLabelBounds = envHalf.removeFromLeft (30);
-    envSelector.setBounds (envHalf);
-    outLabelBounds = envRow.removeFromLeft (30);
-    outSelector.setBounds (envRow);
-    b.removeFromTop (4);
-    b.removeFromBottom (6);
+    selector.setBounds (b.removeFromTop (30));
+    b.removeFromTop (10);
 
-    const int w = b.getWidth() / 5;
-    octave.setBounds (b.removeFromLeft (w));
-    level.setBounds (b.removeFromLeft (w));
-    width.setBounds (b.removeFromLeft (w));
-    phase.setBounds (b.removeFromLeft (w));
-    pan.setBounds (b);
+    auto row = [&b] (juce::Rectangle<int>& label, ModelSelector& sel)
+    {
+        auto r = b.removeFromTop (24);
+        label = r.removeFromLeft (64);
+        sel.setBounds (r);
+        b.removeFromTop (10);
+    };
+    row (modelLabelBounds, model);
+    row (envLabelBounds, envSelector);
+    row (outLabelBounds, outSelector);
+    b.removeFromTop (8);
+
+    const int knobH = juce::jmin (110, (b.getHeight() - 8) / 2);
+    auto knobRow = [&b, knobH] (std::initializer_list<Knob*> knobs)
+    {
+        auto r = b.removeFromTop (knobH);
+        const int w = r.getWidth() / 3;
+        r = r.withSizeKeepingCentre (w * (int) knobs.size(), knobH);
+        for (auto* k : knobs)
+            k->setBounds (r.removeFromLeft (w).reduced (2, 0));
+        b.removeFromTop (8);
+    };
+    knobRow ({ &octave, &level, &pan });
+    knobRow ({ &width, &phase });
 }
 
 } // namespace aptum

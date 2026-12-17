@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Sync Sweep Lead" category="Leads" author="Aptum Factory" version="1">
+  <Description>Hard sync with an LFO instead of an envelope: a slowly swirling, screaming sync lead.</Description>
+  <Macro index="1" name="Sweep"/>
+  <Macro index="2" name="Speed"/>
+  <Param id="voice_mode" value="Legato"/>
+  <Param id="voice_glide" value="50"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_octave" value="-1"/>
+  <Param id="osc1_level" value="0.3"/>
+  <Param id="osc2_saw_on" value="on"/>
+  <Param id="osc2_saw_level" value="0.8"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="off"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_level" value="0.7"/>
+  <Param id="osc3_saw_on" value="off"/>
+  <Param id="osc3_pulse_on" value="off"/>
+  <Param id="osc3_sine_on" value="on"/>
+  <Param id="osc3_sine_level" value="0.8"/>
+  <Param id="osc3_tri_on" value="off"/>
+  <Param id="osc3_level" value="0"/>
+  <Param id="osc2_sync" value="on"/>
+  <Param id="amp_attack" value="3"/>
+  <Param id="amp_decay" value="0"/>
+  <Param id="amp_sustain" value="1"/>
+  <Param id="amp_release" value="200"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JN LP"/>
+  <Param id="filter1_cutoff" value="5500"/>
+  <Param id="filter1_res" value="0.1"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.3"/>
+  <Param id="lfo1_shape" value="Triangle"/>
+  <Param id="lfo1_rate" value="0.8"/>
+  <Param id="lfo1_trigger" value="Free"/>
+  <Param id="fx5_on" value="on"/>
+  <Param id="fx5_mode" value="1"/>
+  <Param id="fx5_mix" value="0.2"/>
+  <Param id="fx5_p1" value="0.6841"/>
+  <Param id="fx5_p2" value="0.3571"/>
+  <Param id="fx5_p3" value="0.45"/>
+  <Param id="fx5_p4" value="0.5333"/>
+  <Param id="fx5_p5" value="0"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="1"/>
+  <Param id="fx6_mix" value="0.15"/>
+  <Param id="fx6_p1" value="0.4921"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="mod1_src" value="LFO 1"/>
+  <Param id="mod1_dst" value="Osc 2 Pitch Sweep"/>
+  <Param id="mod1_amt" value="0.2"/>
+  <Param id="mod2_src" value="Mod Wheel"/>
+  <Param id="mod2_dst" value="Osc 2 Pitch Sweep"/>
+  <Param id="mod2_amt" value="0.15"/>
+  <Param id="mod3_src" value="Macro 1"/>
+  <Param id="mod3_dst" value="Osc 2 Pitch Sweep"/>
+  <Param id="mod3_amt" value="0.25"/>
+  <Param id="mod4_src" value="Macro 2"/>
+  <Param id="mod4_dst" value="LFO 1 Rate"/>
+  <Param id="mod4_amt" value="0.3"/>
+  <Param id="master_gain" value="-4.2"/>
+</AptumPreset>

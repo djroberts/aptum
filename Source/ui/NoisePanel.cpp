@@ -10,15 +10,15 @@ namespace
     constexpr int titleHeight = 40;
 }
 
-NoisePanel::NoisePanel (juce::AudioProcessorValueTreeState& s, juce::Colour accent)
-    : type        (s, ParamIDs::noiseType, accent, "Noise colour: white, pink or arcade (C64 SID LFSR)"),
-      envSelector (s, ParamIDs::noiseEnv, accent, "Amp envelope"),
-      outSelector (s, ParamIDs::noiseOut, accent, "Output: filter 1 / 2 / 3 or direct out"),
-      tone  (s, ParamIDs::noiseTone,  "Tone",  accent),
-      key   (s, ParamIDs::noiseKey,   "Key",   accent),
-      rate  (s, ParamIDs::noiseRate,  "Rate",  accent),
-      level (s, ParamIDs::noiseLevel, "Level", accent),
-      pan   (s, ParamIDs::noisePan,   "Pan",   accent)
+NoisePanel::NoisePanel (juce::AudioProcessorValueTreeState& s, int noiseIndex, juce::Colour accent)
+    : type        (s, ParamIDs::noise[noiseIndex].type, accent, "Noise colour: white, pink or arcade (C64 SID LFSR)"),
+      envSelector (s, ParamIDs::noise[noiseIndex].env, accent, "Amp envelope"),
+      outSelector (s, ParamIDs::noise[noiseIndex].out, accent, "Output: filter 1 / 2 / 3 or direct out"),
+      tone  (s, ParamIDs::noise[noiseIndex].tone,  "Tone",  accent),
+      key   (s, ParamIDs::noise[noiseIndex].key,   "Key",   accent),
+      rate  (s, ParamIDs::noise[noiseIndex].rate,  "Rate",  accent),
+      level (s, ParamIDs::noise[noiseIndex].level, "Level", accent),
+      pan   (s, ParamIDs::noise[noiseIndex].pan,   "Pan",   accent)
 {
     toggle.setColour (juce::ToggleButton::tickColourId, accent);
     toggle.setTooltip ("Noise on / off");
@@ -27,13 +27,13 @@ NoisePanel::NoisePanel (juce::AudioProcessorValueTreeState& s, juce::Colour acce
     for (auto* c : std::initializer_list<juce::Component*> { &toggle, &type, &envSelector, &outSelector, &tone, &key, &rate, &level, &pan })
         addAndMakeVisible (c);
 
-    toggleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, ParamIDs::noiseOn, toggle);
+    toggleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, ParamIDs::noise[noiseIndex].on, toggle);
     updateLook();
 }
 
 void NoisePanel::updateLook()
 {
-    const float alpha = toggle.getToggleState() ? 1.0f : 0.45f;
+    const float alpha = toggle.getToggleState() ? 1.0f : theme::disabledAlpha;
     for (auto* c : std::initializer_list<juce::Component*> { &type, &envSelector, &outSelector, &tone, &key, &rate, &level, &pan })
         c->setAlpha (alpha);
 }

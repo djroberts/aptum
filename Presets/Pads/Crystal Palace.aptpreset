@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Crystal Palace" category="Pads" author="Aptum Factory" version="1">
+  <Description>Sparkling saw/triangle blend that evolves through a slow comb: bright and icy.</Description>
+  <Macro index="1" name="Ice"/>
+  <Macro index="2" name="Bright"/>
+  <Macro index="3" name="Attack"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.5"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="on"/>
+  <Param id="osc1_tri_level" value="0.5"/>
+  <Param id="osc1_unison" value="3"/>
+  <Param id="osc1_detune" value="10"/>
+  <Param id="osc1_spread" value="1"/>
+  <Param id="osc1_level" value="0.5"/>
+  <Param id="osc2_saw_on" value="off"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="on"/>
+  <Param id="osc2_sine_level" value="0.8"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_octave" value="2"/>
+  <Param id="osc2_level" value="0.1"/>
+  <Param id="amp_attack" value="1500"/>
+  <Param id="amp_decay" value="2000"/>
+  <Param id="amp_sustain" value="1"/>
+  <Param id="amp_release" value="4000"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="SM LP"/>
+  <Param id="filter1_cutoff" value="5000"/>
+  <Param id="filter1_res" value="0.15"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.3"/>
+  <Param id="filter2_on" value="on"/>
+  <Param id="filter2_type" value="Comb +"/>
+  <Param id="filter2_cutoff" value="3000"/>
+  <Param id="filter2_res" value="0.3"/>
+  <Param id="filter2_drive" value="0"/>
+  <Param id="filter2_key" value="1"/>
+  <Param id="lfo1_shape" value="Sine"/>
+  <Param id="lfo1_rate" value="0.1"/>
+  <Param id="lfo1_trigger" value="Free"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="4"/>
+  <Param id="fx6_mix" value="0.4"/>
+  <Param id="fx6_p1" value="0.8684"/>
+  <Param id="fx6_p2" value="0.7829"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="master_gain" value="0"/>
+  <Param id="mod1_src" value="LFO 1"/>
+  <Param id="mod1_dst" value="Filter 2 Cutoff"/>
+  <Param id="mod1_amt" value="0.08"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Filter 2 Cutoff"/>
+  <Param id="mod2_amt" value="0.2"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod3_amt" value="0.2"/>
+  <Param id="mod4_src" value="Macro 3"/>
+  <Param id="mod4_dst" value="Env 1 Attack"/>
+  <Param id="mod4_amt" value="-0.3"/>
+</AptumPreset>

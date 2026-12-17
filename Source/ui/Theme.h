@@ -13,8 +13,11 @@ namespace aptum::theme
 
     // Text
     inline const juce::Colour textStrong   { 0xff23263a };
-    inline const juce::Colour text         { 0xff4a4f6a };
-    inline const juce::Colour textMuted    { 0xff9aa0b8 };
+    inline const juce::Colour text         { 0xff3d4259 };
+    inline const juce::Colour textMuted    { 0xff585e78 };   // ~6.4:1 on white: still readable when the UI is scaled down
+
+    // Switched-off sections: faded, but labels must stay readable
+    inline constexpr float disabledAlpha = 0.6f;
 
     // Accents - one per waveform / section
     inline const juce::Colour saw          { 0xffff4f6d };   // coral red
@@ -34,10 +37,11 @@ namespace aptum::theme
     inline const juce::Colour lfo          { 0xff65a30d };   // lime
     inline const juce::Colour noise        { 0xff64748b };   // slate
     inline const juce::Colour arp          { 0xfff97316 };   // orange
+    inline const juce::Colour macro        { 0xffe11d74 };   // magenta
 
     inline juce::Font font (float height, bool bold = false)
     {
-        auto opts = juce::FontOptions (height);
+        auto opts = juce::FontOptions (juce::jmax (11.0f, height));   // floor: smaller is unreadable on laptops
         return juce::Font (bold ? opts.withStyle ("Bold") : opts);
     }
 }

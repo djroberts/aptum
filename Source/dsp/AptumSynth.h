@@ -10,7 +10,7 @@ namespace aptum
 /** Synthesiser with poly / mono / legato voice allocation and portamento.
 
     Poly:   normal allocation. With "glide always", every new voice glides from the previous note.
-    Mono:   a single voice; a note pressed while another is held glides to the new pitch and retriggers.
+    Mono:   a single voice; a note pressed while another is held glides to the new pitch without retriggering (legato).
             Releasing the newest note returns to the previous held one (last-note priority).
     Legato: polyphonic, but a note pressed while others are held doesn't retrigger: the new voice starts
             with the envelope and LFO positions of the held voice (and glides from the previous note). */
@@ -57,9 +57,9 @@ public:
 
         if (voice != nullptr)
         {
-            // Sounding voice: glide on overlap (or always), and only skip the retrigger for legato overlaps
+            // Sounding voice: glide on overlap (or always); overlapping notes are legato (no retrigger)
             const float from = (overlap || always) ? voice->getPitchNote() : -1.0f;
-            voice->prepareNextStart (true, true, from);
+            voice->prepareNextStart (true, ! overlap, from);
         }
         else
         {
@@ -96,7 +96,7 @@ public:
         {
             // Back to the previously held note, gliding to it
             const auto back = stack[(size_t) stackSize - 1];
-            monoVoice->prepareNextStart (true, true, monoVoice->getPitchNote());
+            monoVoice->prepareNextStart (true, false, monoVoice->getPitchNote());
             lastNote = (float) back.note;
             startVoice (monoVoice, sounds.getFirst().get(), channel, back.note, back.velocity);
         }

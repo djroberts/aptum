@@ -31,7 +31,7 @@ private:
     int index;
     juce::Colour accent;
     std::array<int, 4> dests {};   // mod destinations for cutoff, res, drive, volume (-1 = none)
-    std::array<float, 10> last {};
+    std::array<float, 11> last {};
     bool on = true;
     std::vector<float> curveDb;      // one value per plotted frequency point
     std::vector<float> modCurveDb;   // modulated response; empty when not modulated
@@ -56,7 +56,9 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> toggleAttachment;
     ModelSelector type;
     FilterDisplay display;
-    Knob cutoff, res, drive, key, volume;
+    Knob cutoff, res, drive, key, volume, pan;
+    juce::Slider poles;   // Disperser only: stage count 1..100, top right of the display (not modulatable)
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> polesAttachment;
 };
 
 } // namespace aptum

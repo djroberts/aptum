@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Pipe Organ" category="Keys" author="Aptum Factory" version="1">
+  <Description>Stacked sines and triangles at 16', 8', 4', 2' with a slow wind-on attack: a church pipe organ.</Description>
+  <Macro index="1" name="Mixture"/>
+  <Macro index="2" name="Bass"/>
+  <Param id="osc1_saw_on" value="off"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="on"/>
+  <Param id="osc1_sine_level" value="0.8"/>
+  <Param id="osc1_tri_on" value="on"/>
+  <Param id="osc1_tri_level" value="0.4"/>
+  <Param id="osc1_level" value="0.55"/>
+  <Param id="osc2_saw_on" value="off"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="on"/>
+  <Param id="osc2_sine_level" value="0.8"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_octave" value="1"/>
+  <Param id="osc2_level" value="0.4"/>
+  <Param id="osc3_saw_on" value="off"/>
+  <Param id="osc3_pulse_on" value="off"/>
+  <Param id="osc3_sine_on" value="on"/>
+  <Param id="osc3_sine_level" value="0.8"/>
+  <Param id="osc3_tri_on" value="off"/>
+  <Param id="osc3_octave" value="2"/>
+  <Param id="osc3_level" value="0.25"/>
+  <Param id="sub1_on" value="on"/>
+  <Param id="sub1_wave" value="Sine"/>
+  <Param id="sub1_level" value="0.4"/>
+  <Param id="amp_attack" value="40"/>
+  <Param id="amp_decay" value="0"/>
+  <Param id="amp_sustain" value="1"/>
+  <Param id="amp_release" value="250"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="LP 12"/>
+  <Param id="filter1_cutoff" value="6000"/>
+  <Param id="filter1_res" value="0"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="4"/>
+  <Param id="fx6_mix" value="0.35"/>
+  <Param id="fx6_p1" value="0.7862"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="mod1_src" value="Macro 1"/>
+  <Param id="mod1_dst" value="Osc 3 Level"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Osc 2 Level"/>
+  <Param id="mod2_amt" value="0.2"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Sub 1 Level"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="master_gain" value="-10.7"/>
+</AptumPreset>

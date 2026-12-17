@@ -35,11 +35,12 @@ public:
     /** Small dot on a tab (e.g. "this section is active" while another tab is shown). */
     void setBadge (int index, bool show, juce::Colour colour)
     {
-        const int newIndex = show ? index : -1;
-        if (newIndex == badgeIndex && badgeColour == colour)
+        badges.resize ((size_t) labels.size());
+        auto& badge = badges[(size_t) juce::jlimit (0, labels.size() - 1, index)];
+        const auto newColour = show ? colour : juce::Colours::transparentBlack;
+        if (badge == newColour)
             return;
-        badgeIndex = newIndex;
-        badgeColour = colour;
+        badge = newColour;
         repaint();
     }
 
@@ -68,10 +69,10 @@ public:
             g.setFont (theme::font (12.0f, true));
             g.drawText (labels[i], seg, juce::Justification::centred);
 
-            if (i == badgeIndex && ! on)
+            if (! on && (size_t) i < badges.size() && ! badges[(size_t) i].isTransparent())
             {
                 const float textW = juce::GlyphArrangement::getStringWidth (theme::font (12.0f, true), labels[i]);
-                g.setColour (badgeColour);
+                g.setColour (badges[(size_t) i]);
                 g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ seg.getCentreX() + textW * 0.5f + 7.0f, seg.getCentreY() }));
             }
         }
@@ -98,8 +99,7 @@ private:
     juce::StringArray labels;
     std::vector<juce::Colour> accents;
     int selected = 0;
-    int badgeIndex = -1;
-    juce::Colour badgeColour;
+    std::vector<juce::Colour> badges;   // per tab; transparent = no dot
 };
 
 } // namespace aptum

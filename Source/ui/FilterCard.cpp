@@ -42,6 +42,7 @@ FilterSettings FilterDisplay::readSettings() const
     p.res    = v ("res");
     p.drive  = v ("drive");
     p.volume = v ("volume");
+    p.poles  = juce::roundToInt (v ("poles"));
     p.keyTrack = 0.0f;
     return p;
 }
@@ -72,12 +73,12 @@ void FilterDisplay::timerCallback()
 {
     const auto p = readSettings();
     const auto m = applyLiveModulation (p);
-    const std::array<float, 10> now { p.on ? 1.0f : 0.0f, (float) p.type, p.cutoff, p.res, p.drive, p.volume,
-                                      m.cutoff, m.res, m.drive, m.volume };
+    const std::array<float, 11> now { p.on ? 1.0f : 0.0f, (float) p.type, p.cutoff, p.res, p.drive, p.volume,
+                                      m.cutoff, m.res, m.drive, m.volume, (float) p.poles };
     if (now == last)
         return;
 
-    const bool baseChanged = ! std::equal (now.begin(), now.begin() + 6, last.begin());
+    const bool baseChanged = ! std::equal (now.begin(), now.begin() + 6, last.begin()) || ! juce::exactlyEqual (now[10], last[10]);
     last = now;
     on = p.on;
 
@@ -195,14 +196,30 @@ FilterCard::FilterCard (juce::AudioProcessorValueTreeState& s, ModContext& mc, i
       res    (s, ParamIDs::filterID (i, "res"),     "Res",    c),
       drive  (s, ParamIDs::filterID (i, "drive"),   "Drive",  c),
       key    (s, ParamIDs::filterID (i, "key"),     "Key",    c),
-      volume (s, ParamIDs::filterID (i, "volume"),  "Volume", c)
+      volume (s, ParamIDs::filterID (i, "volume"),  "Volume", c),
+      pan    (s, ParamIDs::filterID (i, "pan"),     "Pan",    c)
 {
+    {
+        // Two categories, each a sub-menu: plain LP/BP/HP slopes (12/18/24 dB) and the analog-modelled filters
+        std::vector<int> standard, vintage, misc;
+        for (int t = 0; t < NumFilterTypes; ++t)
+            (t >= FilterDisperser ? misc : t >= FilterLp12 && t <= FilterHp24 ? standard : vintage).push_back (t);
+        type.setGroups ({ { "Standard", standard }, { "Vintage", vintage }, { "Misc", misc } });
+    }
+    poles.setSliderStyle (juce::Slider::LinearBar);
+    poles.setTextValueSuffix (" poles");
+    poles.setColour (juce::Slider::trackColourId, accent.withAlpha (0.25f));
+    poles.setColour (juce::Slider::textBoxTextColourId, theme::textStrong);
+    poles.setTooltip ("All-pass stages (1 - 100). Not modulatable");
+    polesAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, ParamIDs::filterID (i, "poles"), poles);
+    type.onChange = [this] { poles.setVisible (type.getSelectedId() - 1 == FilterDisperser); };
     toggle.setColour (juce::ToggleButton::tickColourId, accent);
     toggle.onStateChange = [this] { updateLook(); };
 
     for (auto* comp : std::initializer_list<juce::Component*> { &toggle, &type, &display,
-                                                                 &cutoff, &res, &drive, &key, &volume })
+                                                                 &cutoff, &res, &drive, &key, &volume, &pan, &poles })
         addAndMakeVisible (comp);
+    type.onChange();
 
     toggleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, ParamIDs::filterID (i, "on"), toggle);
     updateLook();
@@ -210,9 +227,9 @@ FilterCard::FilterCard (juce::AudioProcessorValueTreeState& s, ModContext& mc, i
 
 void FilterCard::updateLook()
 {
-    const float alpha = toggle.getToggleState() ? 1.0f : 0.45f;
-    for (auto* comp : std::initializer_list<juce::Component*> { &type, &cutoff, &res, &drive, &key, &volume })
-        comp->setAlpha (alpha);
+    const float alpha = toggle.getToggleState() ? 1.0f : theme::disabledAlpha;
+    for (auto* comp : std::initializer_list<juce::Component*> { &type, &cutoff, &res, &drive, &key })
+        comp->setAlpha (alpha);   // volume and pan stay active when the filter is off
     repaint();
 }
 
@@ -226,7 +243,7 @@ void FilterCard::paint (juce::Graphics& g)
     g.setColour (on ? accent.withAlpha (0.35f) : theme::panelBorder);
     g.drawRoundedRectangle (b, 12.0f, 1.2f);
 
-    auto header = b.reduced (12.0f, 0.0f).removeFromTop (36.0f);
+    auto header = b.reduced (12.0f, 0.0f).removeFromTop (46.0f);
     g.setColour (on ? theme::textStrong : theme::textMuted);
     g.setFont (theme::font (13.0f, true));
     g.drawText (title, header, juce::Justification::centredLeft);
@@ -235,9 +252,11 @@ void FilterCard::paint (juce::Graphics& g)
 void FilterCard::resized()
 {
     auto b = getLocalBounds().reduced (10, 0);
-    auto header = b.removeFromTop (36);
+    auto header = b.removeFromTop (46);
     toggle.setBounds (header.removeFromRight (40).withSizeKeepingCentre (40, 20));
     header.removeFromRight (8);
+    pan.setBounds (header.removeFromRight (54).withTrimmedTop (2));
+    header.removeFromRight (6);
     header.removeFromLeft (78);   // title
     type.setBounds (header.withSizeKeepingCentre (header.getWidth(), 22));
 
@@ -245,6 +264,7 @@ void FilterCard::resized()
     auto knobs = b.removeFromBottom (84);
     b.removeFromBottom (4);
     display.setBounds (b.reduced (2, 0));
+    poles.setBounds (display.getBounds().removeFromTop (30).removeFromRight (96).withSizeKeepingCentre (90, 18).translated (-6, 0));
 
     const int w = knobs.getWidth() / 5;
     for (auto* k : { &cutoff, &res, &drive, &key, &volume })

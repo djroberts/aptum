@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Warm Blanket" category="Pads" author="Aptum Factory" version="1">
+  <Description>A soft, low-passed saw/pulse pad with slow attack: a cozy blanket of sound.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Attack"/>
+  <Macro index="3" name="Release"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.6"/>
+  <Param id="osc1_pulse_on" value="on"/>
+  <Param id="osc1_pulse_level" value="0.4"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_pulse_width" value="0.5"/>
+  <Param id="osc1_model" value="Juno DCO"/>
+  <Param id="osc1_unison" value="2"/>
+  <Param id="osc1_detune" value="8"/>
+  <Param id="osc1_level" value="0.6"/>
+  <Param id="sub1_on" value="on"/>
+  <Param id="sub1_wave" value="Pulse"/>
+  <Param id="sub1_level" value="0.2"/>
+  <Param id="amp_attack" value="900"/>
+  <Param id="amp_decay" value="1500"/>
+  <Param id="amp_sustain" value="0.9"/>
+  <Param id="amp_release" value="2200"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JN LP"/>
+  <Param id="filter1_cutoff" value="1000"/>
+  <Param id="filter1_res" value="0.1"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.3"/>
+  <Param id="fx1_on" value="on"/>
+  <Param id="fx1_mode" value="1"/>
+  <Param id="fx1_mix" value="0.5"/>
+  <Param id="fx1_p1" value="1"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="3"/>
+  <Param id="fx6_mix" value="0.25"/>
+  <Param id="fx6_p1" value="0.6991"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="mod1_src" value="Mod Wheel"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.3"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Env 1 Attack"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="mod4_src" value="Macro 3"/>
+  <Param id="mod4_dst" value="Env 1 Release"/>
+  <Param id="mod4_amt" value="0.25"/>
+  <Param id="master_gain" value="-5.7"/>
+</AptumPreset>

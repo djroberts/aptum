@@ -54,9 +54,10 @@ AptumAudioProcessor::AptumAudioProcessor()
         raw.subs[i] = { get (sub[i].on), get (sub[i].wave), get (sub[i].level), get (sub[i].phase),
                         get (sub[i].width), get (sub[i].model), get (sub[i].env), get (sub[i].pan), get (sub[i].octave), get (sub[i].out) };
 
-    raw.noise = { get (ParamIDs::noiseOn), get (ParamIDs::noiseType), get (ParamIDs::noiseLevel),
-                  get (ParamIDs::noiseTone), get (ParamIDs::noisePan), get (ParamIDs::noiseEnv), get (ParamIDs::noiseKey),
-                  get (ParamIDs::noiseRate), get (ParamIDs::noiseOut) };
+    for (size_t i = 0; i < (size_t) numNoises; ++i)
+        raw.noises[i] = { get (noise[i].on), get (noise[i].type), get (noise[i].level),
+                          get (noise[i].tone), get (noise[i].pan), get (noise[i].env), get (noise[i].key),
+                          get (noise[i].rate), get (noise[i].out) };
 
     for (int e = 0; e < numEnvs; ++e)
     {
@@ -69,7 +70,7 @@ AptumAudioProcessor::AptumAudioProcessor()
     {
         auto fp = [&] (const char* key) { return get (filterID (f, key).toRawUTF8()); };
         raw.filters[(size_t) f] = { fp ("on"), fp ("type"), fp ("cutoff"), fp ("res"), fp ("drive"),
-                                    fp ("key"), fp ("volume") };
+                                    fp ("key"), fp ("volume"), fp ("pan"), fp ("poles") };
     }
     raw.filterRouting = get (ParamIDs::filterRouting);
 
@@ -105,10 +106,19 @@ AptumAudioProcessor::AptumAudioProcessor()
     raw.voiceMode = get (ParamIDs::voiceMode);
     raw.glideTime = get (ParamIDs::glideTime);
     raw.glideAlways = get (ParamIDs::glideAlways);
+    raw.bendUp = get (ParamIDs::bendUp);
+    for (int m = 0; m < numMacros; ++m)
+        raw.macros[(size_t) m] = get (macroID (m).toRawUTF8());
+    raw.bendDown = get (ParamIDs::bendDown);
     raw.masterGain = get (ParamIDs::masterGain);   // qualified: member `masterGain` would shadow it
     raw.arp = { get (ParamIDs::arpOn), get (ParamIDs::arpMode), get (ParamIDs::arpOctaves), get (ParamIDs::arpRate),
                 get (ParamIDs::arpGate), get (ParamIDs::arpSwing), get (ParamIDs::arpRepeats), get (ParamIDs::arpLatch),
-                get (ParamIDs::arpVelocity) };
+                get (ParamIDs::arpVelocity), get (ParamIDs::arpSteps) };
+    for (int i = 0; i < arpMaxSteps; ++i)
+    {
+        raw.arp.step[(size_t) i] = get (ParamIDs::arpStepID (i).toRawUTF8());
+        raw.arp.accent[(size_t) i] = get (ParamIDs::arpAccentID (i).toRawUTF8());
+    }
     for (int s = 0; s < numFxSlots; ++s)
     {
         auto fp = [&] (const juce::String& key) { return get (fxID (s, key).toRawUTF8()); };
@@ -215,12 +225,13 @@ void AptumAudioProcessor::updateSettings()
         s.ampEnv = envIndex (r.env);
         s.output = outIndex (r.out);
         s.pan    = r.pan->load();
-        s.octave = juce::jlimit (0, 3, -juce::roundToInt (r.octave->load()));
+        s.octave = juce::jlimit (-3, 3, -juce::roundToInt (r.octave->load()));
     }
 
+    for (size_t i = 0; i < (size_t) numNoises; ++i)
     {
-        const auto& r = raw.noise;
-        auto& n = settings.noise;
+        const auto& r = raw.noises[i];
+        auto& n = settings.noises[i];
         n.on     = r.on->load() > 0.5f;
         n.type   = juce::jlimit (0, NumNoiseTypes - 1, juce::roundToInt (r.type->load()));
         n.level  = r.level->load();
@@ -261,6 +272,8 @@ void AptumAudioProcessor::updateSettings()
         s.drive    = r.drive->load();
         s.keyTrack = r.key->load();
         s.volume   = r.volume->load();
+        s.pan      = r.pan->load();
+        s.poles    = juce::jlimit (1, 100, juce::roundToInt (r.poles->load()));
     }
     settings.filterRouting = juce::jlimit (0, NumRoutings - 1, juce::roundToInt (raw.filterRouting->load()));
 
@@ -311,6 +324,10 @@ void AptumAudioProcessor::updateSettings()
     }
     settings.block.bpm = hostBpm;
     settings.block.modWheel = modWheel;
+    for (size_t m = 0; m < (size_t) numMacros; ++m)
+        settings.block.macros[m] = raw.macros[m]->load();
+    settings.block.bendUp = raw.bendUp->load();
+    settings.block.bendDown = raw.bendDown->load();
     settings.block.pressure = pressure;
 }
 
@@ -321,6 +338,22 @@ void AptumAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const int numSamples = buffer.getNumSamples();
     buffer.clear();
     keyboardState.processNextMidiBuffer (midi, 0, numSamples, true);
+
+    // On-screen wheels -> MIDI (the synth only knows MIDI wheel messages)
+    if (uiPitchDirty.exchange (false))
+        midi.addEvent (juce::MidiMessage::pitchWheel (1, juce::jlimit (0, 16383, juce::roundToInt ((uiPitch.load() + 1.0f) * 8192.0f))), 0);
+    if (uiModDirty.exchange (false))
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 1, juce::jlimit (0, 127, juce::roundToInt (uiMod.load() * 127.0f))), 0);
+
+    // Real controller moves the on-screen wheels too
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (m.isPitchWheel())
+            uiPitch.store (juce::jlimit (-1.0f, 1.0f, (float) (m.getPitchWheelValue() - 8192) / 8192.0f));
+        else if (m.isController() && m.getControllerNumber() == 1)
+            uiMod.store ((float) m.getControllerValue() / 127.0f);
+    }
 
     // Host tempo / position (LFO sync). Without a host clock LFOs free-run at 120 BPM.
     hostPlaying = false;
@@ -404,6 +437,13 @@ ArpSettings AptumAudioProcessor::arpSettings() const
     s.repeats  = juce::jlimit (1, 4, juce::roundToInt (r.repeats->load()));
     s.latch    = r.latch->load() > 0.5f;
     s.velocity = juce::jlimit (0, 127, juce::roundToInt (r.velocity->load()));
+    s.steps    = juce::jlimit (1, arpMaxSteps, juce::roundToInt (r.steps->load()));
+    s.stepMask = s.accentMask = 0;
+    for (int i = 0; i < arpMaxSteps; ++i)
+    {
+        if (r.step[(size_t) i]->load() > 0.5f)   s.stepMask   |= 1u << i;
+        if (r.accent[(size_t) i]->load() > 0.5f) s.accentMask |= 1u << i;
+    }
     return s;
 }
 
@@ -516,6 +556,7 @@ void AptumAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     {
         if (const int w = getEditorWidth(); w > 0)
             xml->setAttribute ("editorWidth", w);
+        xml->setAttribute ("showKeyboard", isKeyboardShown());
         copyXmlToBinary (*xml, destData);
     }
 }
@@ -527,7 +568,9 @@ void AptumAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         {
             if (const int w = xml->getIntAttribute ("editorWidth", 0); w > 0)
                 setEditorWidth (w);
+            setKeyboardShown (xml->getBoolAttribute ("showKeyboard", false));
             xml->removeAttribute ("editorWidth");
+            xml->removeAttribute ("showKeyboard");
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
         }
 }

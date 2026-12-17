@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Glass Cathedral" category="Pads" author="Aptum Factory" version="1">
+  <Description>Wide 7-voice supersaw with octave and twelfth partials on top, a slowly breathing State-Machine lowpass and a vast vintage hall.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Shimmer"/>
+  <Macro index="3" name="Attack"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.75"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_unison" value="7"/>
+  <Param id="osc1_detune" value="22"/>
+  <Param id="osc1_spread" value="1"/>
+  <Param id="osc1_level" value="0.55"/>
+  <Param id="osc2_saw_on" value="off"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="on"/>
+  <Param id="osc2_sine_level" value="0.8"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_octave" value="1"/>
+  <Param id="osc2_level" value="0.3"/>
+  <Param id="osc2_pan" value="-0.35"/>
+  <Param id="osc3_saw_on" value="off"/>
+  <Param id="osc3_pulse_on" value="off"/>
+  <Param id="osc3_sine_on" value="off"/>
+  <Param id="osc3_tri_on" value="on"/>
+  <Param id="osc3_tri_level" value="0.8"/>
+  <Param id="osc3_octave" value="1"/>
+  <Param id="osc3_semi" value="7"/>
+  <Param id="osc3_fine" value="6"/>
+  <Param id="osc3_level" value="0.16"/>
+  <Param id="osc3_pan" value="0.35"/>
+  <Param id="amp_attack" value="2400"/>
+  <Param id="amp_decay" value="3000"/>
+  <Param id="amp_sustain" value="1"/>
+  <Param id="amp_release" value="4200"/>
+  <Param id="amp_attack_curve" value="-0.3"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="SM LP"/>
+  <Param id="filter1_cutoff" value="1300"/>
+  <Param id="filter1_res" value="0.32"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.3"/>
+  <Param id="lfo2_shape" value="Sine"/>
+  <Param id="lfo2_rate" value="0.07"/>
+  <Param id="lfo2_trigger" value="Free"/>
+  <Param id="lfo3_shape" value="Smooth Random"/>
+  <Param id="lfo3_rate" value="0.2"/>
+  <Param id="lfo3_trigger" value="Free"/>
+  <Param id="fx5_on" value="on"/>
+  <Param id="fx5_mode" value="1"/>
+  <Param id="fx5_mix" value="0.18"/>
+  <Param id="fx5_p1" value="0.6841"/>
+  <Param id="fx5_p2" value="0.449"/>
+  <Param id="fx5_p3" value="0.38"/>
+  <Param id="fx5_p4" value="0.7333"/>
+  <Param id="fx5_p5" value="0"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="4"/>
+  <Param id="fx6_mix" value="0.4"/>
+  <Param id="fx6_p1" value="0.901"/>
+  <Param id="fx6_p2" value="0.6512"/>
+  <Param id="fx6_p3" value="0.2"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="master_gain" value="-4.5"/>
+  <Param id="mod1_src" value="LFO 2"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.12"/>
+  <Param id="mod2_src" value="Mod Wheel"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.3"/>
+  <Param id="mod3_src" value="LFO 3"/>
+  <Param id="mod3_dst" value="Osc 3 Level"/>
+  <Param id="mod3_amt" value="0.12"/>
+  <Param id="mod4_src" value="Mod Wheel"/>
+  <Param id="mod4_dst" value="Filter 1 Resonance"/>
+  <Param id="mod4_amt" value="0.2"/>
+  <Param id="mod5_src" value="Macro 1"/>
+  <Param id="mod5_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod5_amt" value="0.3"/>
+  <Param id="mod6_src" value="Macro 2"/>
+  <Param id="mod6_dst" value="Osc 2 Level"/>
+  <Param id="mod6_amt" value="0.3"/>
+  <Param id="mod7_src" value="Macro 2"/>
+  <Param id="mod7_dst" value="Osc 3 Level"/>
+  <Param id="mod7_amt" value="0.25"/>
+  <Param id="mod8_src" value="Macro 3"/>
+  <Param id="mod8_dst" value="Env 1 Attack"/>
+  <Param id="mod8_amt" value="-0.3"/>
+</AptumPreset>

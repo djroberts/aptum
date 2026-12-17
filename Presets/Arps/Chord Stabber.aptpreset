@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Chord Stabber" category="Arps" author="Aptum Factory" version="1">
+  <Description>Whole chord retriggered as a syncopated stab pattern: house chord pumping.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Length"/>
+  <Param id="arp_on" value="on"/>
+  <Param id="arp_mode" value="Chord"/>
+  <Param id="arp_rate" value="1/8"/>
+  <Param id="arp_octaves" value="1"/>
+  <Param id="arp_gate" value="0.3"/>
+  <Param id="arp_steps" value="8"/>
+  <Param id="arp_step2" value="off"/>
+  <Param id="arp_step5" value="off"/>
+  <Param id="arp_step7" value="off"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="on"/>
+  <Param id="osc1_pulse_level" value="0.4"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_pulse_width" value="0.4"/>
+  <Param id="osc1_unison" value="3"/>
+  <Param id="osc1_detune" value="12"/>
+  <Param id="osc1_spread" value="0.8"/>
+  <Param id="osc1_level" value="0.55"/>
+  <Param id="amp_attack" value="0.5"/>
+  <Param id="amp_decay" value="250"/>
+  <Param id="amp_sustain" value="0"/>
+  <Param id="amp_release" value="120"/>
+  <Param id="env2_attack" value="0.5"/>
+  <Param id="env2_decay" value="150"/>
+  <Param id="env2_sustain" value="0"/>
+  <Param id="env2_release" value="100"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JN LP"/>
+  <Param id="filter1_cutoff" value="800"/>
+  <Param id="filter1_res" value="0.2"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.3"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="2"/>
+  <Param id="fx6_mix" value="0.2"/>
+  <Param id="fx6_p1" value="0.3931"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.3"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Env 1 Decay"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="master_gain" value="-1.4"/>
+</AptumPreset>

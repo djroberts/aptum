@@ -8,10 +8,13 @@
 #include "ui/FxPanel.h"
 #include "ui/Knob.h"
 #include "ui/LfoPanel.h"
+#include "ui/MacroPanel.h"
 #include "ui/ModelSelector.h"
 #include "ui/ModUI.h"
+#include "ui/Wheel.h"
 #include "ui/NoisePanel.h"
 #include "ui/OscPanel.h"
+#include "ui/PresetBar.h"
 #include "ui/SubCard.h"
 #include "ui/TabBar.h"
 #include "ui/VoicingPanel.h"
@@ -20,8 +23,16 @@
 class AptumMainView final : public juce::Component, private juce::Timer
 {
 public:
-    static constexpr int designWidth  = 2028;
-    static constexpr int designHeight = 972;
+    // Sized so a 14" laptop shows it at ~0.95 scale (was 2028 x 972 -> ~0.70)
+    static constexpr int designWidth  = 1500;
+    static constexpr int designHeight = 840;           // without the keyboard
+    static constexpr int keyboardHeight = 110 + 18;   // optional keyboard row (+ gap)
+
+    /** Current design height: grows when the keyboard is shown. */
+    int getDesignHeight() const noexcept { return designHeight + (keysToggle.getToggleState() ? keyboardHeight : 0); }
+    std::function<void()> onDesignHeightChanged;
+
+    enum Page { PageSynth, PageMod, PageFx };
 
     explicit AptumMainView (AptumAudioProcessor&);
     ~AptumMainView() override;
@@ -35,8 +46,8 @@ private:
     void showOsc (int index);
     void showEnv (int index);
     void showLfo (int index);
-    void showMatrixOrArp (int index);   // 0 = mod matrix, 1 = arpeggiator
-    void showFx (bool show);            // FX rack in place of the second row
+    void showSources (int index);       // 0 = subs, 1 = noise
+    void showPage (int page);           // what fills the upper row; filters + env always stay
     void drawSectionTitle (juce::Graphics&, juce::Rectangle<int> panel, const juce::String& title,
                            const juce::String& subtitle, juce::Colour accent) const;
 
@@ -50,10 +61,12 @@ private:
     AptumAudioProcessor& processor;
 
     aptum::SubCard sub1Card, sub2Card;
-    aptum::NoisePanel noisePanel;
+    aptum::NoisePanel noisePanel1, noisePanel2;
     aptum::VoicingPanel voicingPanel;
+    aptum::PresetBar presetBar;
+    aptum::MacroPanel macroPanel;
 
-    aptum::TabBar oscTabs, envTabs, lfoTabs;
+    aptum::TabBar oscTabs, envTabs, lfoTabs, sourceTabs;
     std::array<std::unique_ptr<aptum::OscPanel>, aptum::numOscs> oscPanels;
     std::array<std::unique_ptr<aptum::EnvPanel>, aptum::numEnvs> envPanels;
     std::array<std::unique_ptr<aptum::LfoPanel>, aptum::numLfos> lfoPanels;
@@ -65,19 +78,23 @@ private:
 
     aptum::ModMatrixPanel matrix;
     aptum::ArpPanel arpPanel;
-    aptum::TabBar matrixTabs;
 
     aptum::FxPanel fxPanel;
-    aptum::FxToggle fxToggle;
+    aptum::TabBar pageTabs;   // SYNTH / MOD / FX
+    juce::ToggleButton keysToggle;
 
     aptum::Knob master;
     juce::MidiKeyboardComponent keyboard;
+    aptum::Wheel pitchWheel { true, aptum::theme::pitch }, modWheel { false, aptum::theme::sine };
+    aptum::ModSourceHandle modHandle { aptum::theme::sine };
+    juce::Slider bendUpSlider, bendDownSlider;   // pitch wheel range in semitones (0..36)
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bendUpAttach, bendDownAttach;
     aptum::WireOverlay wires;
     juce::TooltipWindow tooltips { this, 700 };
 
     std::vector<std::pair<aptum::Knob*, int>> knobDests;   // every modulatable knob and its destination
 
-    juce::Rectangle<int> headerArea, subPanel, noiseArea, oscArea, envArea, lfoArea, filterPanel, voicingArea, matrixArea, fxArea, keyboardPanel;
+    juce::Rectangle<int> headerArea, macroArea, sourcesArea, oscArea, envArea, lfoArea, filterPanel, matrixArea, arpArea, fxArea, keyboardPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AptumMainView)
 };
@@ -91,6 +108,8 @@ public:
     void resized() override;
 
 private:
+    void updateConstraints();   // limits + aspect ratio for the current design height
+
     AptumAudioProcessor& processorRef;
     bool restoringSize = true;   // ignore resizes from construction until the saved size is applied
     aptum::AptumLookAndFeel lookAndFeel;

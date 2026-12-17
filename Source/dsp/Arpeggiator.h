@@ -22,6 +22,7 @@ inline constexpr std::array<ArpRate, 12> arpRates {{
     { "1/16", 0.25 }, { "1/16 T", 1.0 / 6.0 }, { "1/32", 0.125 },
 }};
 inline constexpr int arpDefaultRate = 9;   // 1/16
+inline constexpr int arpMaxSteps = 16;
 
 struct ArpSettings
 {
@@ -34,7 +35,14 @@ struct ArpSettings
     int   repeats  = 1;      // times each note is played before moving on
     bool  latch    = false;  // keep playing after the keys are released
     int   velocity = 0;      // 0 = as played, otherwise fixed MIDI velocity
+
+    // Step pattern: cycles independently of the notes. A rest keeps the note for the next played step.
+    int          steps      = arpMaxSteps;   // 1..16
+    juce::uint32 stepMask   = 0xffff;        // bit i set = step i plays
+    juce::uint32 accentMask = 0;             // bit i set = step i accented
 };
+
+inline constexpr int arpAccentBoost = 32;    // velocity added on accented steps
 
 /** MIDI arpeggiator. Replaces the note on / off messages of a block with the arpeggiated pattern;
     every other message passes through. Steps follow the host beat grid while the host plays,
@@ -50,6 +58,9 @@ public:
 
     /** Last note the arp started (-1 = idle). For the UI's activity display. */
     int getCurrentNote() const noexcept { return currentNote.load (std::memory_order_relaxed); }
+
+    /** Pattern step last played or rested (-1 = idle). */
+    int getCurrentStep() const noexcept { return currentStep.load (std::memory_order_relaxed); }
 
 private:
     struct Key { int note; juce::uint8 velocity; };
@@ -76,7 +87,7 @@ private:
     int seqLength = 0;
     bool sequenceDirty = true;
     int builtMode = -1, builtOctaves = -1;
-    int seqPos = 0, current = 0, repeatCount = 0, chordOctave = 0;
+    int seqPos = 0, current = 0, repeatCount = 0, chordOctave = 0, stepIndex = 0;
     juce::Random random { 0x5eed };
 
     // Notes currently sounding (sent by the arp)
@@ -94,7 +105,7 @@ private:
     double lastStepBeats = 0.0;
 
     juce::MidiBuffer out;
-    std::atomic<int> currentNote { -1 };
+    std::atomic<int> currentNote { -1 }, currentStep { -1 };
 };
 
 } // namespace aptum

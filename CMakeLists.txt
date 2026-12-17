@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Aptum VERSION 0.1.0 LANGUAGES C CXX)
+# Single source of truth for the plugin version. JUCE takes this into the
+# VST3/AU/CLAP bundle metadata. Bump it via the commit workflow in CLAUDE.md.
+project(Aptum VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,7 +34,7 @@ juce_add_plugin(Aptum
     BUNDLE_ID com.gargoyle.aptum
     PLUGIN_MANUFACTURER_CODE Grgy
     PLUGIN_CODE Aptm
-    FORMATS VST3 Standalone
+    FORMATS VST3 AU CLAP
     PRODUCT_NAME "Aptum"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
@@ -46,6 +48,7 @@ target_sources(Aptum PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Parameters.cpp
+    Source/PresetManager.cpp
     Source/dsp/WavetableBank.cpp
     Source/dsp/AnalogBank.cpp
     Source/dsp/Osc1.cpp
@@ -89,6 +92,37 @@ target_link_libraries(Aptum
         juce::juce_recommended_warning_flags)
 
 # ---------------------------------------------------------------------------
+# CLAP: JUCE has no native CLAP format, so the plugin is wrapped with
+# clap-juce-extensions (fetched; it pulls in the CLAP SDK as a submodule).
+# ---------------------------------------------------------------------------
+include(FetchContent)
+FetchContent_Declare(clap_juce_extensions
+    GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+    GIT_TAG main
+    GIT_SHALLOW TRUE
+    GIT_SUBMODULES_RECURSE TRUE)
+FetchContent_MakeAvailable(clap_juce_extensions)
+
+clap_juce_extensions_plugin(TARGET Aptum
+    CLAP_ID "com.gargoyle.aptum"
+    CLAP_FEATURES instrument synthesizer stereo)
+
+# Factory patches -> user patch folder on every build (overwrites factory files, never deletes
+# the user's own). See docs/PRESETS.md.
+if(APPLE)
+    set(APTUM_PRESET_DEST "$ENV{HOME}/Library/Audio/Presets/Gargoyle/Aptum")
+elseif(WIN32)
+    set(APTUM_PRESET_DEST "$ENV{USERPROFILE}/Documents/Gargoyle/Aptum/Presets")
+else()
+    set(APTUM_PRESET_DEST "$ENV{HOME}/.local/share/Gargoyle/Aptum/Presets")
+endif()
+add_custom_target(AptumPresets ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${APTUM_PRESET_DEST}"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Presets" "${APTUM_PRESET_DEST}"
+    COMMENT "Installing factory patches to ${APTUM_PRESET_DEST}")
+add_dependencies(Aptum AptumPresets)
+
+# ---------------------------------------------------------------------------
 # Offline tests (wavetables, render sanity, editor snapshot)
 # ---------------------------------------------------------------------------
 option(APTUM_BUILD_TESTS "Build the AptumTests console app" OFF)
@@ -100,7 +134,8 @@ if(APTUM_BUILD_TESTS)
     target_include_directories(AptumTests PRIVATE Source)
     target_compile_definitions(AptumTests PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
-        JucePlugin_Name="Aptum")
+        JucePlugin_Name="Aptum"
+        APTUM_FACTORY_PRESETS="${CMAKE_CURRENT_SOURCE_DIR}/Presets")
     target_link_libraries(AptumTests PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp

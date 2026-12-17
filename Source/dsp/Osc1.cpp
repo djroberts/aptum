@@ -93,9 +93,19 @@ namespace
         return amp * (float) landing;
     }
 
-    /** Sub phase derived from the base clock: `octaves` down (0..3). */
+    /** Frequency ratio of a sub relative to the base: octaves below (+) / above (-). */
+    double subRatio (int octaves) noexcept
+    {
+        octaves = juce::jlimit (-3, 3, octaves);
+        return octaves >= 0 ? 1.0 / (double) (1 << octaves) : (double) (1 << -octaves);
+    }
+
+    /** Sub phase derived from the base clock: `octaves` down (1..3), or up when negative (-3..-1). */
     double subPhase (double base, int cycle, int octaves) noexcept
     {
+        if (octaves < 0)
+            return wrap (base * (double) (1 << -octaves));   // integer cycles drop out of the fraction
+
         const int period = 1 << octaves;   // 1, 2, 4 or 8 base cycles per sub cycle
         return ((double) (cycle & (period - 1)) + base) / (double) period;
     }
@@ -119,7 +129,7 @@ void Osc1::prepare (double newSampleRate, const AnalogBank* newBank)
 
 void Osc1::setSmootherRate (double rate) noexcept
 {
-    if (rate == smootherRate)
+    if (juce::exactlyEqual (rate, smootherRate))
         return;
     smootherRate = rate;
 
@@ -316,7 +326,7 @@ void Osc1::renderImpl (const Osc1Settings& s, const std::array<SubSettings, numS
         subStepL[i] = (l1 - subGainL[i]) * invN;
         subStepR[i] = (r1 - subGainR[i]) * invN;
 
-        const auto band = AnalogBank::bandFor (baseInc * rate / (double) (1 << juce::jlimit (0, 3, subs[i].octave)));
+        const auto band = AnalogBank::bandFor (baseInc * rate * subRatio (subs[i].octave));
         const Shape shape = subs[i].wave == SubSine ? Shape::Sine
                           : subs[i].wave == SubTri  ? Shape::Tri
                                                     : Shape::Saw;
@@ -466,7 +476,7 @@ void Osc1::renderImpl (const Osc1Settings& s, const std::array<SubSettings, numS
             if (lvl == 0.0f)
                 continue;
 
-            const double sp = wrap (subPhase (basePhase, baseCycle, juce::jlimit (0, 3, subs[k].octave)) + off);
+            const double sp = wrap (subPhase (basePhase, baseCycle, juce::jlimit (-3, 3, subs[k].octave)) + off);
             float v = 0.0f;
 
             if (subs[k].wave == SubPulse)

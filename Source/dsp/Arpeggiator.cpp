@@ -19,11 +19,12 @@ void Arpeggiator::reset()
     numKeys = 0;
     seqLength = 0;
     sequenceDirty = true;
-    seqPos = current = repeatCount = chordOctave = 0;
+    seqPos = current = repeatCount = chordOctave = stepIndex = 0;
     numSounding = 0;
     running = startPending = false;
     wasOn = false;
     currentNote.store (-1, std::memory_order_relaxed);
+    currentStep.store (-1, std::memory_order_relaxed);
 }
 
 //==============================================================================
@@ -55,7 +56,7 @@ void Arpeggiator::clearKeys()
 {
     numKeys = 0;
     sequenceDirty = true;
-    seqPos = current = repeatCount = chordOctave = 0;
+    seqPos = current = repeatCount = chordOctave = stepIndex = 0;
 }
 
 void Arpeggiator::rebuildSequence (const ArpSettings& s)
@@ -149,7 +150,20 @@ void Arpeggiator::fireStep (int sample, const ArpSettings& s)
     if (seqLength == 0)
         return;
 
-    auto velocity = [&s] (juce::uint8 played) { return s.velocity > 0 ? (juce::uint8) s.velocity : played; };
+    // Pattern step: a rest plays nothing and keeps the note for the next step
+    const int numSteps = juce::jlimit (1, arpMaxSteps, s.steps);
+    const int step = stepIndex % numSteps;
+    stepIndex = (step + 1) % numSteps;
+    currentStep.store (step, std::memory_order_relaxed);
+    if (((s.stepMask >> step) & 1u) == 0)
+        return;
+    const int boost = ((s.accentMask >> step) & 1u) != 0 ? arpAccentBoost : 0;
+
+    auto velocity = [&s, boost] (juce::uint8 played)
+    {
+        const int base = s.velocity > 0 ? s.velocity : (int) played;
+        return (juce::uint8) juce::jlimit (1, 127, base + boost);
+    };
     auto play = [&] (int note, juce::uint8 vel)
     {
         if (numSounding < (int) sounding.size())
@@ -225,6 +239,7 @@ void Arpeggiator::process (juce::MidiBuffer& midi, int numSamples, const ArpSett
             running = false;
             wasOn = false;
             currentNote.store (-1, std::memory_order_relaxed);
+            currentStep.store (-1, std::memory_order_relaxed);
         }
 
         // Keep track of the keys so switching on picks up a held chord
@@ -310,7 +325,7 @@ void Arpeggiator::process (juce::MidiBuffer& midi, int numSamples, const ArpSett
                 {
                     running = true;
                     startPending = true;
-                    seqPos = current = repeatCount = chordOctave = 0;
+                    seqPos = current = repeatCount = chordOctave = stepIndex = 0;
                 }
             }
             else if (m.isNoteOff())
@@ -338,6 +353,7 @@ void Arpeggiator::process (juce::MidiBuffer& midi, int numSamples, const ArpSett
         {
             running = startPending = false;   // the last step still finishes its gate
             currentNote.store (-1, std::memory_order_relaxed);
+            currentStep.store (-1, std::memory_order_relaxed);
         }
 
         if (numSounding > 0 && beat >= offBeat)

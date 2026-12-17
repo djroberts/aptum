@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="FM Punch Bass" category="Bass" author="Aptum Factory" version="1">
+  <Description>Cross-modulated sines with a fast-falling index: a punchy, slightly metallic FM bass.</Description>
+  <Macro index="1" name="FM"/>
+  <Macro index="2" name="Punch"/>
+  <Param id="voice_mode" value="Mono"/>
+  <Param id="voice_glide" value="0"/>
+  <Param id="osc1_saw_on" value="off"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc2_saw_on" value="off"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="on"/>
+  <Param id="osc2_sine_level" value="0.85"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_level" value="0.85"/>
+  <Param id="osc3_saw_on" value="off"/>
+  <Param id="osc3_pulse_on" value="off"/>
+  <Param id="osc3_sine_on" value="on"/>
+  <Param id="osc3_sine_level" value="0.8"/>
+  <Param id="osc3_tri_on" value="off"/>
+  <Param id="osc3_octave" value="1"/>
+  <Param id="osc3_level" value="0"/>
+  <Param id="osc2_xmod" value="0.2"/>
+  <Param id="amp_attack" value="0"/>
+  <Param id="amp_decay" value="450"/>
+  <Param id="amp_sustain" value="0.5"/>
+  <Param id="amp_release" value="100"/>
+  <Param id="env3_attack" value="0.5"/>
+  <Param id="env3_decay" value="120"/>
+  <Param id="env3_sustain" value="0.1"/>
+  <Param id="env3_release" value="80"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JN LP"/>
+  <Param id="filter1_cutoff" value="3500"/>
+  <Param id="filter1_res" value="0"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0"/>
+  <Param id="mod1_src" value="Env 3"/>
+  <Param id="mod1_dst" value="Osc 2 X-Mod"/>
+  <Param id="mod1_amt" value="0.4"/>
+  <Param id="mod2_src" value="Velocity"/>
+  <Param id="mod2_dst" value="Osc 2 X-Mod"/>
+  <Param id="mod2_amt" value="0.15"/>
+  <Param id="mod3_src" value="Macro 1"/>
+  <Param id="mod3_dst" value="Osc 2 X-Mod"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="mod4_src" value="Macro 2"/>
+  <Param id="mod4_dst" value="Env 3 Decay"/>
+  <Param id="mod4_amt" value="0.3"/>
+  <Param id="master_gain" value="-1"/>
+</AptumPreset>

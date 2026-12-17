@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Vibraphone" category="Bells" author="Aptum Factory" version="1">
+  <Description>Sine bars with a motor tremolo and soft mallet.</Description>
+  <Macro index="1" name="Mallet"/>
+  <Macro index="2" name="Decay"/>
+  <Param id="osc1_saw_on" value="off"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="on"/>
+  <Param id="osc1_sine_level" value="0.85"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_level" value="0.75"/>
+  <Param id="osc2_saw_on" value="off"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="on"/>
+  <Param id="osc2_sine_level" value="0.8"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_octave" value="2"/>
+  <Param id="osc2_level" value="0.1"/>
+  <Param id="osc2_env" value="Env 3"/>
+  <Param id="amp_attack" value="0.5"/>
+  <Param id="amp_decay" value="3500"/>
+  <Param id="amp_sustain" value="0"/>
+  <Param id="amp_release" value="1200"/>
+  <Param id="amp_decay_curve" value="0.6"/>
+  <Param id="env3_attack" value="0.5"/>
+  <Param id="env3_decay" value="300"/>
+  <Param id="env3_sustain" value="0"/>
+  <Param id="env3_release" value="200"/>
+  <Param id="fx4_on" value="on"/>
+  <Param id="fx4_mode" value="0"/>
+  <Param id="fx4_p1" value="0.7563"/>
+  <Param id="fx4_p2" value="0.4"/>
+  <Param id="fx4_p3" value="0.5"/>
+  <Param id="fx4_p4" value="0"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="2"/>
+  <Param id="fx6_mix" value="0.25"/>
+  <Param id="fx6_p1" value="0.4921"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="mod1_src" value="Velocity"/>
+  <Param id="mod1_dst" value="Osc 2 Level"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Osc 2 Level"/>
+  <Param id="mod2_amt" value="0.3"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Env 1 Decay"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="master_gain" value="-2.9"/>
+</AptumPreset>

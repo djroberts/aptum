@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Fanfare" category="Brass" author="Aptum Factory" version="1">
+  <Description>Bright, triumphant layered saws with octave and fifth: heroic fanfares.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Fifth"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_unison" value="3"/>
+  <Param id="osc1_detune" value="14"/>
+  <Param id="osc1_spread" value="1"/>
+  <Param id="osc1_level" value="0.5"/>
+  <Param id="osc2_saw_on" value="on"/>
+  <Param id="osc2_saw_level" value="0.8"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="off"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_octave" value="1"/>
+  <Param id="osc2_level" value="0.25"/>
+  <Param id="osc3_saw_on" value="on"/>
+  <Param id="osc3_saw_level" value="0.8"/>
+  <Param id="osc3_pulse_on" value="off"/>
+  <Param id="osc3_sine_on" value="off"/>
+  <Param id="osc3_tri_on" value="off"/>
+  <Param id="osc3_semi" value="7"/>
+  <Param id="osc3_level" value="0.15"/>
+  <Param id="amp_attack" value="15"/>
+  <Param id="amp_decay" value="600"/>
+  <Param id="amp_sustain" value="0.8"/>
+  <Param id="amp_release" value="400"/>
+  <Param id="env2_attack" value="25"/>
+  <Param id="env2_decay" value="500"/>
+  <Param id="env2_sustain" value="0.55"/>
+  <Param id="env2_release" value="400"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JP-8 LP 24"/>
+  <Param id="filter1_cutoff" value="1200"/>
+  <Param id="filter1_res" value="0.12"/>
+  <Param id="filter1_drive" value="0.1"/>
+  <Param id="filter1_key" value="0.3"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="3"/>
+  <Param id="fx6_mix" value="0.28"/>
+  <Param id="fx6_p1" value="0.6614"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="master_gain" value="-3.9"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.25"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Osc 3 Level"/>
+  <Param id="mod3_amt" value="0.3"/>
+</AptumPreset>

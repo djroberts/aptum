@@ -8,15 +8,15 @@ namespace aptum
 {
 
 /** Six FX slots in series after the synth (before master gain). Every slot has the same generic
-    parameters (type, on, mode, mix, p1..p4 normalised 0..1); what p1..p4 mean depends on the type.
+    parameters (type, on, mode, mix, p1..p5 normalised 0..1); what p1..p4 mean depends on the type.
     Swapping two cards swaps all their parameter values. */
 inline constexpr int numFxSlots  = 6;
-inline constexpr int numFxParams = 4;
+inline constexpr int numFxParams = 5;
 
 /** Effect types (choice parameter order - append only, indices are saved in state). */
-enum FxType : int { FxNone = 0, FxReverb, FxChorus, FxDelay, FxPhaser, FxFlanger, FxRingMod, FxTremolo, NumFxTypes };
+enum FxType : int { FxNone = 0, FxReverb, FxChorus, FxDelay, FxPhaser, FxFlanger, FxRingMod, FxTremolo, FxDisperser, NumFxTypes };
 
-enum FxReverbMode : int { ReverbSpring = 0, ReverbPlate, ReverbRoom, ReverbHall };
+enum FxReverbMode : int { ReverbSpring = 0, ReverbPlate, ReverbRoom, ReverbHall, ReverbVintageHall };
 enum FxChorusMode : int { ChorusI = 0, ChorusII, ChorusI_II };
 enum FxDelayMode  : int { DelayStereo = 0, DelayPingPong, DelayTape };
 enum FxFlangerMode : int { FlangerPositive = 0, FlangerNegative };
@@ -53,6 +53,11 @@ namespace fxmap
 
     inline float tremRateHz (float v)     { return expMap (v, 0.1f, 20.0f); }
 
+    inline int   disperserPoles (float v)    { return juce::jlimit (2, 100, juce::roundToInt (2.0f + 98.0f * v)); }
+    inline float disperserFeedback (float v) { return 0.9f * v; }
+    /** Allpass corner of the Disperser at 48 kHz (intensity: 0 = ~3 kHz, 1 = ~75 Hz). */
+    inline float disperserCoeff (float v)    { return 0.2f - 0.195f * juce::jlimit (0.0f, 1.0f, v); }
+
     /** Tempo divisions for the stepped "Sync" knob (index 0 = off, use the free rate / time). */
     struct Division { const char* name; double beats; };
     inline constexpr std::array<Division, 16> divisions {{
@@ -83,10 +88,10 @@ inline const std::array<FxTypeInfo, NumFxTypes>& fxTypes()
     static const std::array<FxTypeInfo, NumFxTypes> types {{
         { "Empty", {}, 0, {}, {}, 0.5f, false, "Empty slot: pick an effect" },
 
-        { "Reverb", { "Spring", "Plate", "Room", "Hall" }, ReverbPlate,
-          { "Decay", "Tone", "Pre-Delay", "Width" },
-          { expInv (2.0f, 0.2f, 12.0f), 0.6f, 0.25f, 1.0f }, 0.3f, false,
-          "Spring: dispersive tank with drip. Plate: dense and bright. Room: short with early reflections. Hall: long, modulated tail" },
+        { "Reverb", { "Spring", "Plate", "Room", "Hall", "Vintage Hall" }, ReverbPlate,
+          { "Decay", "Tone", "Pre-Delay", "Width", "Diffuse" },
+          { expInv (2.0f, 0.2f, 12.0f), 0.6f, 0.25f, 1.0f, 0.8f }, 0.3f, false,
+          "Diffuse sets the density of the input smearing (Room and Hall only). Spring: dispersive tank with drip. Plate: vintage plate, dense and bright. Room: short with early reflections. Hall: long, modulated tail. Vintage Hall: lush, blooming modulated hall" },
 
         { "Juno Chorus", { "I", "II", "I+II" }, ChorusI,
           { "Width", {}, {}, {} },
@@ -96,9 +101,10 @@ inline const std::array<FxTypeInfo, NumFxTypes>& fxTypes()
           "Width 100 % = the original stereo image, 0 % = mono. Mix 50 % = the original dry + wet balance" },
 
         { "Delay", { "Stereo", "Ping-Pong", "Tape" }, DelayStereo,
-          { "Time", "Feedback", "Tone", "Sync" },
-          { expInv (375.0f, 10.0f, 2000.0f), 0.35f, 0.5f, divisionValue (8) }, 0.3f, false,
-          "Sync overrides Time with a tempo division (Off = free time). Tape adds wow, flutter and saturation" },
+          { "Time", "Feedback", "Tone", "Sync", "Width" },
+          { expInv (375.0f, 10.0f, 2000.0f), 0.35f, 0.5f, divisionValue (8), 0.0f }, 0.3f, false,
+          "Sync overrides Time with a tempo division (Off = free time). Tape adds wow, flutter and saturation. "
+          "Width offsets the right delay time against the left (Stereo and Tape modes)" },
 
         { "Phaser", { "4", "6", "8", "12" }, 1,
           { "Rate", "Depth", "Feedback", "Stereo" },
@@ -119,6 +125,12 @@ inline const std::array<FxTypeInfo, NumFxTypes>& fxTypes()
           { "Rate", "Depth", "Stereo", "Sync" },
           { expInv (5.0f, 0.1f, 20.0f), 0.6f, 0.0f, 0.0f }, 1.0f, false,
           "Volume modulation. Stereo = phase offset of the right side (100 % = auto-pan). Sync overrides Rate" },
+
+        { "Disperser", {}, 0,
+          { "Intensity", "Feedback", "Poles", {} },
+          { 0.93f, 0.0f, (65.0f - 2.0f) / 98.0f, 0.0f }, 1.0f, false,
+          "Long cascade of first-order all-passes: the low end is delayed far more than the highs, so bass harmonics smear into a hard, metallic chirp. "
+          "Intensity = how far down it reaches, Feedback = ringing resonance, Poles = number of stages" },
     }};
     return types;
 }
@@ -158,7 +170,7 @@ inline juce::String fxParamText (int type, int index, float v)
         case FxChorus:
             return pct (v);
         case FxDelay:
-            switch (index) { case 0: return ms (delayTimeMs (v)); case 1: return pct (v); case 2: return tilt (v); default: return div (v); }
+            switch (index) { case 0: return ms (delayTimeMs (v)); case 1: return pct (v); case 2: return tilt (v); case 3: return div (v); default: return pct (v); }
         case FxPhaser:
             switch (index) { case 0: return hz (modRateHz (v)); case 3: return deg (v); default: return pct (v); }
         case FxFlanger:
@@ -169,6 +181,8 @@ inline juce::String fxParamText (int type, int index, float v)
                              case 2: return hz (ringLfoHz (v)); default: return pct (v); }
         case FxTremolo:
             switch (index) { case 0: return hz (tremRateHz (v)); case 1: return pct (v); case 2: return pct (v); default: return div (v); }
+        case FxDisperser:
+            switch (index) { case 2: return juce::String (disperserPoles (v)); default: return pct (v); }
         default:
             return pct (v);
     }

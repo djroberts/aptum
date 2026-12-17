@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Bell Pad" category="Bells" author="Aptum Factory" version="1">
+  <Description>A sustained, glassy pad of layered bell tones with slow swell and shimmering reverb.</Description>
+  <Macro index="1" name="Shimmer"/>
+  <Macro index="2" name="Attack"/>
+  <Param id="osc1_saw_on" value="off"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="on"/>
+  <Param id="osc1_sine_level" value="0.8"/>
+  <Param id="osc1_tri_on" value="on"/>
+  <Param id="osc1_tri_level" value="0.3"/>
+  <Param id="osc1_level" value="0.5"/>
+  <Param id="osc2_saw_on" value="off"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="on"/>
+  <Param id="osc2_sine_level" value="0.8"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_octave" value="1"/>
+  <Param id="osc2_semi" value="7"/>
+  <Param id="osc2_level" value="0.2"/>
+  <Param id="osc3_saw_on" value="off"/>
+  <Param id="osc3_pulse_on" value="off"/>
+  <Param id="osc3_sine_on" value="on"/>
+  <Param id="osc3_sine_level" value="0.8"/>
+  <Param id="osc3_tri_on" value="off"/>
+  <Param id="osc3_octave" value="2"/>
+  <Param id="osc3_level" value="0.1"/>
+  <Param id="amp_attack" value="1200"/>
+  <Param id="amp_decay" value="1500"/>
+  <Param id="amp_sustain" value="1"/>
+  <Param id="amp_release" value="3500"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="SM LP"/>
+  <Param id="filter1_cutoff" value="6000"/>
+  <Param id="filter1_res" value="0"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0"/>
+  <Param id="lfo1_shape" value="Sine"/>
+  <Param id="lfo1_rate" value="0.12"/>
+  <Param id="lfo1_trigger" value="Free"/>
+  <Param id="fx1_on" value="on"/>
+  <Param id="fx1_mode" value="2"/>
+  <Param id="fx1_mix" value="0.25"/>
+  <Param id="fx1_p1" value="1"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="4"/>
+  <Param id="fx6_mix" value="0.4"/>
+  <Param id="fx6_p1" value="0.8684"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="mod1_src" value="LFO 1"/>
+  <Param id="mod1_dst" value="Osc 3 Level"/>
+  <Param id="mod1_amt" value="0.1"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Osc 2 Level"/>
+  <Param id="mod2_amt" value="0.3"/>
+  <Param id="mod3_src" value="Macro 1"/>
+  <Param id="mod3_dst" value="Osc 3 Level"/>
+  <Param id="mod3_amt" value="0.2"/>
+  <Param id="mod4_src" value="Macro 2"/>
+  <Param id="mod4_dst" value="Env 1 Attack"/>
+  <Param id="mod4_amt" value="-0.3"/>
+  <Param id="master_gain" value="-8.8"/>
+</AptumPreset>

@@ -1,0 +1,195 @@
+# Aptum
+
+A polyphonic "bread & butter" synth by **Gargoyle**. Aptum is built around a clean, bright, white-based
+interface and a voice that can go from glassy digital tones to gritty analog-style sounds.
+
+- **Version:** 1.0.0
+- **Formats:** VST3, AU (macOS), CLAP
+- **Platforms:** macOS (universal: Apple Silicon + Intel), Windows (VST3, CLAP)
+- **Built with:** JUCE 8
+
+## Download
+
+Download the latest version from the releases page:
+
+**https://github.com/djroberts/aptum/releases/latest**
+
+Each release contains:
+
+| File | Platform | Install location |
+|------|----------|------------------|
+| `Aptum.vst3` | macOS, Windows | macOS: `~/Library/Audio/Plug-Ins/VST3/` · Windows: `C:\Program Files\Common Files\VST3\` |
+| `Aptum.component` | macOS | `~/Library/Audio/Plug-Ins/Components/` |
+| `Aptum.clap` | macOS, Windows | macOS: `~/Library/Audio/Plug-Ins/CLAP/` · Windows: `C:\Program Files\Common Files\CLAP\` |
+
+> No release has been published yet. Until the first one is up, build it yourself (see below).
+
+### macOS
+
+1. Download the release and copy the bundles to the folders above.
+2. If your host does not see the plugin, rescan plugins. Aptum is ad-hoc signed, so you may need to
+   allow it in System Settings → Privacy & Security the first time it runs.
+
+### Windows
+
+1. Copy `Aptum.vst3` and/or `Aptum.clap` to the folders above.
+2. Rescan plugins in your host.
+
+## Factory patches
+
+Aptum ships with 100 factory patches, ten in each category: **Arps, Bass, Bells, Brass, FX, Keys, Leads,
+Pads, Plucks, Strings**.
+
+Factory patches are copied to your user patch folder on every build and on install:
+
+| OS      | User patch folder                              |
+|---------|------------------------------------------------|
+| macOS   | `~/Library/Audio/Presets/Gargoyle/Aptum/`      |
+| Windows | `Documents\Gargoyle\Aptum\Presets\`            |
+| Linux   | `~/.local/share/Gargoyle/Aptum/Presets/`       |
+
+Updates overwrite factory files but never delete your own patches. Patches you save from the plugin
+go to `User/` by default. See [docs/PRESETS.md](docs/PRESETS.md) for the file format.
+
+## Features
+
+### Oscillators
+
+- **Osc 1, 2 and 3.** Each oscillator mixes four waveforms: saw, pulse (with pulse width), sine and
+  triangle. Each waveform has its own on/off switch, level and phase offset.
+- **Band-limited tables.** Waveforms are built with inverse FFT at 23 half-octave bands from 16 Hz to
+  32 kHz, so high notes stay free of aliasing.
+- **Analog models.** Each oscillator can use one of six models: Ideal, Mini D (Moog-style), Curtis 3340
+  (Prophet-5 rev3-style), SSM 2030 (Prophet-5 rev2-style), OB SEM (Oberheim-style) and Juno DCO
+  (Roland-style). These are informed approximations rather than measurements, and they change ramp
+  shape, reset behaviour, drift, and low-note droop.
+- **Unison (Osc 1).** Up to 7 voices with detune, stereo spread and a choice of random start phase.
+- **Drift.** A per-voice tolerance and slow random wander that makes the oscillators breathe like
+  hardware. Subs stay phase-locked to Osc 1.
+- **Octave, semitone and fine tuning** per oscillator, plus per-oscillator level.
+
+### Sub oscillators
+
+- Two subs at −1 and −2 octaves.
+- Waveforms: sine, triangle, pulse (with width) and saw.
+- Each sub has level, phase, pan, output routing and its own envelope choice.
+
+### Noise
+
+- Two noise sources with white, pink and arcade noise types.
+- Tone control, level, pan, output routing, and a key-tracked rate.
+
+### Filters
+
+- Filter types include Juno and Jupiter ladder and HP models, Moog-style 12/18/24 dB LP, BP and HP
+  filters, Jupiter-6 SVF modes, and Oberheim SEM SVF modes (LP, BP, notch and HP).
+- Serial or parallel routing between the filters.
+- Each filter has its own cutoff, resonance, drive and key tracking.
+
+### Envelopes and LFOs
+
+- Four ADSR envelopes. Each oscillator and sub picks which envelope shapes its amplitude.
+- Attack and release curves.
+- Two LFOs (in the mod matrix as LFO 1 to 4) with sine, triangle, saw up/down, square, sample-and-hold
+  and smooth random shapes. They can run free, retrigger, or one-shot.
+
+### Modulation matrix
+
+- Sources: Env 1 to 4, LFO 1 to 4, velocity, note, mod wheel, aftertouch, pitch bend, random and four
+  macros.
+- Destinations include pitch, detune, pulse width, levels, filter cutoff and resonance, drive, pan,
+  and FX parameters.
+- Each route has an amount from −100 % to +100 % of the destination's range.
+- Four macro knobs, each a global 0..1 source, that you can drag onto any knob. Macro values are
+  automatable and names are saved with the patch.
+
+### Voicing
+
+- Polyphonic (16 voices), mono, and legato modes.
+- Velocity and pitch-bend response, with a configurable bend range.
+- Voice stealing.
+
+### Arpeggiator
+
+- Modes: Up, Down, Up/Down, Down/Up, Up and Down, Converge, Diverge, As Played, Random and Chord.
+- Rates from 1/1 to 1/32, with dotted and triplet variants.
+
+### Effects
+
+Each effects slot has one of the following, with per-effect modes:
+
+- **Reverb:** Spring, Plate, Room, Hall, Vintage Hall.
+- **Chorus:** Chorus I, II and I+II.
+- **Delay:** stereo, ping-pong and tape.
+- **Phaser** and **Flanger** (positive and negative feedback).
+- **Ring modulator** with sine, triangle and square carriers.
+- **Tremolo** with sine, triangle and square shapes.
+- **Disperser.**
+
+### Interface
+
+- Light, bright layout: header, subs, oscillator tabs (1 to 3), envelope tabs (1 to 4), filter,
+  effects, modulation and arpeggiator panels, and an on-screen keyboard.
+- Patch bar in the header shows `CATEGORY / Name`. Click it for a patch menu, or step through patches
+  with `<` and `>`. The loaded patch is stored in your host session.
+
+## Building from source
+
+Requirements: CMake 3.22 or newer, a C++20 compiler (Xcode on macOS, Visual Studio 2022 on Windows),
+and JUCE 8.0.12. If `~/projects/audio/JUCE` is not present, CMake fetches JUCE for you.
+
+### macOS
+
+```sh
+./build.sh            # Release VST3, installed to ~/Library/Audio/Plug-Ins/VST3/
+./build.sh debug      # Debug build
+UNIVERSAL=1 ./build.sh  # arm64 + x86_64
+```
+
+To build AU and CLAP too:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target Aptum_VST3 Aptum_AU Aptum_CLAP
+```
+
+Bundles are written to `build/Aptum_artefacts/Release/`.
+
+### Windows
+
+```sh
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+```
+
+Output is in `build\Aptum_artefacts\Release\`.
+
+### Tests
+
+```sh
+cmake -S . -B build-tests -DCMAKE_BUILD_TYPE=Release -DAPTUM_BUILD_TESTS=ON
+cmake --build build-tests --target AptumTests -j
+build-tests/AptumTests_artefacts/Release/AptumTests /tmp/aptum.png
+```
+
+The tests check wavetable shape and scale, aliasing guards, render sanity (finite output, sane peaks,
+silence when all waves are off) and the light theme. The optional argument writes an editor screenshot.
+
+## Continuous integration
+
+`.github/workflows/build.yml` builds on every push and pull request:
+
+- **macOS** (VST3, AU, CLAP) as a universal build.
+- **Windows** (VST3, CLAP).
+
+Built bundles are uploaded as workflow artefacts.
+
+## Versioning
+
+The version is set once in `CMakeLists.txt` (`project(Aptum VERSION ...)`). Release notes live in
+[CHANGELOG.md](CHANGELOG.md).
+
+## Credits
+
+Aptum by Gargoyle. Built with [JUCE](https://juce.com) and
+[clap-juce-extensions](https://github.com/free-audio/clap-juce-extensions).

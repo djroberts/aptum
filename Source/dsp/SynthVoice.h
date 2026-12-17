@@ -60,7 +60,8 @@ private:
     void updateEnvelopes();
     int  usedEnvMask() const noexcept;               // bit per envelope that an audible source uses
     float advanceDrift (int numSamples) noexcept;   // returns drift in semitones at drift = 1
-    static float bendToSemis (int wheel) noexcept { return 2.0f * (float) (wheel - 8192) / 8192.0f; }
+    static float bendToNorm (int wheel) noexcept { return juce::jlimit (-1.0f, 1.0f, (float) (wheel - 8192) / 8192.0f); }
+    float bendSemis() const noexcept { return bendNorm * (bendNorm >= 0.0f ? settings.block.bendUp : settings.block.bendDown); }
 
     /** Evaluates sources and routes for the next n samples. Returns the settings to render with
         (the shared ones when nothing is routed). envIndex: index into envBuf (-1 = envelopes at 0). */
@@ -89,7 +90,7 @@ private:
     Osc1::LinkBuffer linkBuffer;
     std::array<std::array<Halfband2x, linkDecimStages>, 4> linkDecimators;   // Osc 2 L/R, Osc 3 L/R; stage 0 = highest rate
     std::array<std::array<float, Osc1::LinkBuffer::maxSamples>, 4> linkScratch {};
-    NoiseGen noise;
+    std::array<NoiseGen, numNoises> noises;
     juce::AudioBuffer<float> scratch;
 
     // Filters see the full voice (all oscs, subs, unison): F1 -> F2/F3 in series or parallel
@@ -120,7 +121,7 @@ private:
     int   note        = 60;
     float velocity    = 0.0f;
     float velocityGain = 1.0f;
-    float bendSemis    = 0.0f;
+    float bendNorm     = 0.0f;   // pitch wheel -1..1
     float polyPressure = 0.0f;
     float randomValue  = 0.0f;
     float currentGain  = 0.0f;              // velocity * modulated voice level, ramped

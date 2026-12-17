@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Soft Horns" category="Brass" author="Aptum Factory" version="1">
+  <Description>Mellow, slow-blooming horn section with a hint of breath. Warm and lyrical.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Breath"/>
+  <Macro index="3" name="Attack"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_unison" value="3"/>
+  <Param id="osc1_detune" value="9"/>
+  <Param id="osc1_spread" value="0.6"/>
+  <Param id="osc1_level" value="0.55"/>
+  <Param id="noise_on" value="on"/>
+  <Param id="noise_type" value="Pink"/>
+  <Param id="noise_level" value="0.05"/>
+  <Param id="noise_env" value="Env 3"/>
+  <Param id="noise_key" value="0.5"/>
+  <Param id="amp_attack" value="120"/>
+  <Param id="amp_decay" value="800"/>
+  <Param id="amp_sustain" value="0.85"/>
+  <Param id="amp_release" value="400"/>
+  <Param id="env2_attack" value="180"/>
+  <Param id="env2_decay" value="700"/>
+  <Param id="env2_sustain" value="0.6"/>
+  <Param id="env2_release" value="400"/>
+  <Param id="env3_attack" value="40"/>
+  <Param id="env3_decay" value="200"/>
+  <Param id="env3_sustain" value="0.1"/>
+  <Param id="env3_release" value="100"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="MG LP 24"/>
+  <Param id="filter1_cutoff" value="500"/>
+  <Param id="filter1_res" value="0.1"/>
+  <Param id="filter1_drive" value="0.1"/>
+  <Param id="filter1_key" value="0.5"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="3"/>
+  <Param id="fx6_mix" value="0.25"/>
+  <Param id="fx6_p1" value="0.6169"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.25"/>
+  <Param id="mod2_src" value="Velocity"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.15"/>
+  <Param id="mod3_src" value="Macro 1"/>
+  <Param id="mod3_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod3_amt" value="0.25"/>
+  <Param id="mod4_src" value="Macro 2"/>
+  <Param id="mod4_dst" value="Noise Level"/>
+  <Param id="mod4_amt" value="0.2"/>
+  <Param id="mod5_src" value="Macro 3"/>
+  <Param id="mod5_dst" value="Env 1 Attack"/>
+  <Param id="mod5_amt" value="0.25"/>
+  <Param id="master_gain" value="-0.6"/>
+</AptumPreset>

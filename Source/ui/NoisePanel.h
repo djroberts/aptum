@@ -12,7 +12,7 @@ namespace aptum
 class NoisePanel final : public juce::Component
 {
 public:
-    NoisePanel (juce::AudioProcessorValueTreeState& state, juce::Colour accent);
+    NoisePanel (juce::AudioProcessorValueTreeState& state, int noiseIndex, juce::Colour accent);
 
     void paint (juce::Graphics&) override;
     void resized() override;

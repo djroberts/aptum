@@ -1,4 +1,5 @@
 #include "Effects.h"
+#include "VintageVerb.h"
 
 namespace aptum
 {
@@ -84,7 +85,8 @@ float FxDelayLine::read (float delay) const noexcept
 }
 
 //==============================================================================
-/** Reverb: an 8-line feedback delay network (plate / room / hall) and a dispersive spring tank. */
+/** Reverb: an 8-line feedback delay network (room / hall) plus the Nephilim-derived vintage engines:
+    dispersive spring with drip, vintage plate and lush vintage hall. */
 class Reverb final : public Effect
 {
 public:
@@ -95,7 +97,9 @@ public:
         for (auto& d : diffusers) d.line.prepare ((int) (0.02 * sr));
         pre.prepare ((int) (0.26 * sr));
         er.prepare ((int) (0.12 * sr));
-        for (auto& s : springs) s.loop.prepare ((int) (0.06 * sr));
+        spring.prepare (sr);
+        plate.prepare (sr, false);
+        vhall.prepare (sr, true);
         configure (ReverbPlate);
         reset();
     }
@@ -107,14 +111,16 @@ public:
         pre.reset();
         er.reset();
         for (auto& f : damp) f.reset();
-        for (auto& s : springs) s.reset();
+        spring.reset(); plate.reset(); vhall.reset();
+        sendHp = sendLp = scatter = scatterMemory = 0.0;
+        for (auto& f : tone) f.reset();
         for (auto& f : outHp) f.reset();
     }
 
     void process (const float* inL, const float* inR, float* wetL, float* wetR, int n,
                   const FxSlotSettings& s, double) override
     {
-        const int mode = juce::jlimit (0, 3, s.mode);
+        const int mode = juce::jlimit (0, 4, s.mode);
         if (mode != currentMode)
         {
             configure (mode);
@@ -125,12 +131,14 @@ public:
         const float toneHz = fxmap::reverbToneHz (s.p[1]);
         const int preSamples = juce::jlimit (0, pre.capacity() - 8, (int) (fxmap::reverbPreMs (s.p[2]) * 0.001 * sampleRate));
         const float width = s.p[3];
+        diffusionGain = juce::jlimit (0.0f, 0.85f, cfg.diffusion * s.p[4] / 0.8f);
 
         for (auto& f : outHp) f.set (mode == ReverbSpring ? 120.0f : 60.0f, sampleRate);
+        for (auto& f : tone) f.set (toneHz, sampleRate);
 
-        if (mode == ReverbSpring)
+        if (mode == ReverbSpring || mode == ReverbPlate || mode == ReverbVintageHall)
         {
-            processSpring (inL, inR, wetL, wetR, n, rt60, toneHz, preSamples);
+            processVintage (mode, inL, inR, wetL, wetR, n, rt60, preSamples);
         }
         else
         {
@@ -153,6 +161,7 @@ public:
 
 private:
     static constexpr int N = 8;
+    float diffusionGain = 0.7f;
 
     struct Config { float scale, diffusion, modMs, dampMul, erGain, diffScale; };
 
@@ -166,22 +175,6 @@ private:
             const float v = x - g * d;
             line.push (v);
             return d + g * v;
-        }
-    };
-
-    struct Spring
-    {
-        FxDelayLine loop;
-        std::array<float, 32> x1 {}, y1 {};
-        OnePole lp, hpIn;
-        double modPhase = 0.0;
-        void reset()
-        {
-            loop.reset();
-            x1.fill (0.0f);
-            y1.fill (0.0f);
-            lp.reset();
-            hpIn.reset();
         }
     };
 
@@ -221,7 +214,7 @@ private:
 
             float u = delayed;
             for (auto& d : diffusers)
-                u = d.process (u, cfg.diffusion);
+                u = d.process (u, diffusionGain);
 
             std::array<float, N> y;
             float sum = 0.0f;
@@ -262,49 +255,39 @@ private:
         }
     }
 
-    void processSpring (const float* inL, const float* inR, float* wetL, float* wetR, int n,
-                        float rt60, float toneHz, int preSamples)
+    void processVintage (int mode, const float* inL, const float* inR, float* wetL, float* wetR, int n,
+                         double rt60, int preSamples)
     {
-        // Two tanks of different length; a long chain of all-passes in each loop gives the chirp
-        static constexpr float loopMs[2] { 37.3f, 44.9f };
-        constexpr float a = 0.62f;
-        constexpr int stages = 32;
-
-        for (size_t c = 0; c < 2; ++c)
-        {
-            springs[c].lp.set (juce::jmin (toneHz, 5500.0f), sampleRate);
-            springs[c].hpIn.set (180.0f, sampleRate);
-        }
+        constexpr double pi = vintage::pi;
+        const double hpK = 1.0 / (1.0 + sampleRate / (2.0 * pi * 170.0));
+        const double lpK = 1.0 / (1.0 + sampleRate / (2.0 * pi * 4500.0));
+        // Spring / plate / hall levels, matched by ear to the other modes
+        const double outGain = mode == ReverbSpring ? 1.0 : mode == ReverbPlate ? 3.5 : 4.5;
 
         for (int i = 0; i < n; ++i)
         {
             const float x = 0.5f * (inL[i] + inR[i]);
             pre.push (x);
-            const float in = preSamples > 0 ? pre.readInt (preSamples) : x;
+            const double in = preSamples > 0 ? pre.readInt (preSamples) : x;
 
-            float out[2];
-            for (size_t c = 0; c < 2; ++c)
-            {
-                auto& s = springs[c];
-                const float loopSamples = loopMs[c] * 0.001f * (float) sampleRate;
-                const float g = std::pow (10.0f, -3.0f * loopMs[c] * 0.001f / rt60);
-                const float wobble = 0.0004f * (float) sampleRate * std::sin ((float) (s.modPhase * twoPi));
-                advance (s.modPhase, (c == 0 ? 1.3 : 1.7) / sampleRate);
+            // Send shaping: 170 Hz high-pass, 4.5 kHz low-pass, soft clip
+            sendHp += (in - sendHp) * hpK;
+            sendLp += ((in - sendHp) - sendLp) * lpK;
+            const double send = sendLp / std::sqrt (1.0 + sendLp * sendLp);
 
-                float v = s.hpIn.hp (in) + g * s.loop.read (loopSamples + wobble);
-                for (size_t k = 0; k < (size_t) stages; ++k)
-                {
-                    const float y = a * v + s.x1[k] - a * s.y1[k];
-                    s.x1[k] = v;
-                    s.y1[k] = y;
-                    v = y;
-                }
-                v = s.lp.lp (v);
-                s.loop.push (std::tanh (v));
-                out[c] = v;
-            }
-            wetL[i] = out[0] * 0.8f;
-            wetR[i] = out[1] * 0.8f;
+            // Right bank is decorrelated by a phase-rotating allpass
+            scatter = -0.55 * send + scatterMemory;
+            scatterMemory = send + 0.55 * scatter;
+            const double sendR = sendDelay;
+            sendDelay = scatterMemory;
+
+            double l = 0.0, r = 0.0;
+            if (mode == ReverbSpring)     spring.process (send, sendR, rt60, l, r);
+            else if (mode == ReverbPlate) plate.process (send, rt60, l, r);
+            else                          vhall.process (send, rt60, l, r);
+
+            wetL[i] = tone[0].lp ((float) (l * outGain));
+            wetR[i] = tone[1].lp ((float) (r * outGain));
         }
     }
 
@@ -316,7 +299,10 @@ private:
     std::array<OnePole, N> damp;
     std::array<Diffuser, 4> diffusers;
     FxDelayLine pre, er;
-    std::array<Spring, 2> springs;
+    vintage::SpringTank spring;
+    vintage::Space plate, vhall;
+    std::array<OnePole, 2> tone;
+    double sendHp = 0.0, sendLp = 0.0, scatter = 0.0, scatterMemory = 0.0, sendDelay = 0.0;
     std::array<OnePole, 2> outHp;
     double modPhase = 0.0;
 };
@@ -413,7 +399,7 @@ public:
     void prepare (double sr) override
     {
         sampleRate = sr;
-        for (auto& d : lines) d.prepare ((int) (2.1 * sr));
+        for (auto& d : lines) d.prepare ((int) (2.7 * sr));
         reset();
     }
 
@@ -454,6 +440,8 @@ public:
         {
             timeSmoothed += k * (target - timeSmoothed);
             float dl = timeSmoothed, dr = timeSmoothed;
+            if (mode != DelayPingPong)
+                dr *= 1.0f + 0.25f * s.p[4];
             if (mode == DelayTape)
             {
                 const float w = 0.0022f * std::sin ((float) (wow * twoPi)), f = 0.0006f * std::sin ((float) (flutter * twoPi));
@@ -511,7 +499,7 @@ public:
                   const FxSlotSettings& s, double) override
     {
         static constexpr int stageCounts[4] { 4, 6, 8, 12 };
-        const int stages = stageCounts[juce::jlimit (0, 3, s.mode)];
+        const int stages = stageCounts[juce::jlimit (0, 4, s.mode)];
         const double inc = fxmap::modRateHz (s.p[0]) / sampleRate;
         const float depth = s.p[1], fb = s.p[2] * 0.9f, offset = s.p[3] * 0.5f;
         const float nyq = 0.45f * (float) sampleRate;
@@ -703,6 +691,67 @@ private:
 };
 
 //==============================================================================
+/** Cascade of first-order all-passes (ported from sim-u-ii's Disperser / HellKitty's BassPass). */
+class Disperser final : public Effect
+{
+public:
+    static constexpr int maxPoles = 100;
+
+    void prepare (double sr) override { sampleRate = sr; reset(); }
+    void reset() override
+    {
+        for (auto& c : x1) c.fill (0.0f);
+        for (auto& c : y1) c.fill (0.0f);
+        last = { 0.0f, 0.0f };
+        intensity = -1.0f;
+    }
+
+    void process (const float* inL, const float* inR, float* wetL, float* wetR, int n,
+                  const FxSlotSettings& s, double) override
+    {
+        const float target = fxmap::disperserCoeff (s.p[0]);
+        if (intensity < 0.0f)
+            intensity = target;
+        const float fb = fxmap::disperserFeedback (s.p[1]);
+        const int poles = fxmap::disperserPoles (s.p[2]);
+        const float smooth = 1.0f - std::exp (-1.0f / (0.2f * (float) sampleRate));
+        const float hzPerUnit = 48000.0f / juce::MathConstants<float>::pi;
+        const float* in[2] { inL, inR };
+        float* out[2] { wetL, wetR };
+
+        for (int i = 0; i < n; ++i)
+        {
+            intensity += (target - intensity) * smooth;
+            // The corner is kept in Hz so other sample rates sound the same
+            const float t = std::tan (juce::MathConstants<float>::pi
+                                      * juce::jmin (std::atan (intensity) * hzPerUnit, (float) sampleRate * 0.45f) / (float) sampleRate);
+            const float a = (1.0f - t) / (1.0f + t);
+            for (size_t c = 0; c < 2; ++c)
+            {
+                float x = in[c][i] + fb * last[c];
+                auto& xs = x1[c];
+                auto& ys = y1[c];
+                for (int k = 0; k < poles; ++k)
+                {
+                    const float y = a * (x + ys[(size_t) k]) - xs[(size_t) k];
+                    xs[(size_t) k] = x;
+                    ys[(size_t) k] = y;
+                    x = y;
+                }
+                last[c] = x;
+                out[c][i] = x;
+            }
+        }
+    }
+
+private:
+    double sampleRate = 48000.0;
+    std::array<std::array<float, maxPoles>, 2> x1 {}, y1 {};
+    std::array<float, 2> last {};
+    float intensity = -1.0f;
+};
+
+//==============================================================================
 std::unique_ptr<Effect> createEffect (int type)
 {
     switch (type)
@@ -714,6 +763,7 @@ std::unique_ptr<Effect> createEffect (int type)
         case FxFlanger: return std::make_unique<Flanger>();
         case FxRingMod: return std::make_unique<RingMod>();
         case FxTremolo: return std::make_unique<Tremolo>();
+        case FxDisperser: return std::make_unique<Disperser>();
         default:        return nullptr;
     }
 }

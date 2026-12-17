@@ -20,7 +20,8 @@ void SynthVoice::prepare (double newSampleRate, int maxBlockSize, const AnalogBa
         o.prepare (sampleRate, bank);
     for (auto& e : envs)
         e.setSampleRate (sampleRate);
-    noise.prepare (sampleRate, 0x2545f491u * (uint32_t) (voiceIndex + 1));
+    for (size_t n = 0; n < noises.size(); ++n)
+        noises[n].prepare (sampleRate, 0x2545f491u * (uint32_t) (voiceIndex + 1) + 0x9e3779b9u * (uint32_t) n);
     for (auto& b : envBuf)
         b.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
     scratch.setSize (2, juce::jmax (1, maxBlockSize));
@@ -85,8 +86,9 @@ int SynthVoice::usedEnvMask() const noexcept
         if (s.on && s.level > 0.0f)
             mask |= 1 << juce::jlimit (0, numEnvs - 1, s.ampEnv);
 
-    if (settings.noise.on && settings.noise.level > 0.0f)
-        mask |= 1 << juce::jlimit (0, numEnvs - 1, settings.noise.ampEnv);
+    for (const auto& n : settings.noises)
+        if (n.on && n.level > 0.0f)
+            mask |= 1 << juce::jlimit (0, numEnvs - 1, n.ampEnv);
 
     return mask != 0 ? mask : 1;   // nothing audible: env 1 decides when the voice ends
 }
@@ -104,8 +106,10 @@ float SynthVoice::sourceValue (int source, int envIndex) const noexcept
         case SrcNote:       return (float) note / 127.0f;
         case SrcModWheel:   return settings.block.modWheel;
         case SrcAftertouch: return juce::jmax (settings.block.pressure, polyPressure);
-        case SrcPitchBend:  return bendSemis / 2.0f;
+        case SrcPitchBend:  return bendNorm;
         case SrcRandom:     return randomValue;
+        case SrcMacro1: case SrcMacro2: case SrcMacro3: case SrcMacro4:
+            return settings.block.macros[(size_t) (source - SrcMacro1)];
         default:            return 0.0f;
     }
 }
@@ -214,7 +218,7 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
         glideStep    = ((double) midiNote - pitchNote) / glideSamples;
     }
 
-    bendSemis = bendToSemis (pitchWheelPosition);
+    bendNorm = bendToNorm (pitchWheelPosition);
     serial    = ctx != nullptr ? ++ctx->noteSerial : 0;
     tailing = false;
     quietSamples = 0;
@@ -261,7 +265,8 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
         oscs[i].noteOn (start.osc[i], noSubs);
     linkOversampled = linkUsed (start);
     resetLink();
-    noise.reset();
+    for (auto& n : noises)
+        n.reset();
 
     // Fresh voice: filters start empty and jump straight to the current knob values
     for (auto& f : filters)
@@ -299,7 +304,7 @@ void SynthVoice::stopNote (float, bool allowTailOff)
 
 void SynthVoice::pitchWheelMoved (int newValue)
 {
-    bendSemis = bendToSemis (newValue);
+    bendNorm = bendToNorm (newValue);
 }
 
 //==============================================================================
@@ -309,13 +314,15 @@ void SynthVoice::renderFilters (const SynthSettings& cur, float* outL, float* ou
     auto bus = [&] (int k, int ch) { return sourceBus.getWritePointer (2 * k + ch) + off; };
     auto add = [n] (float* dst, const float* src) { juce::FloatVectorOperations::add (dst, src, n); };
 
-    auto run = [&] (int i, float* left, float* right)
+    auto run = [&] (int i, float* left, float* right, bool gainIfOff = true)
     {
         const auto fi = (size_t) i;
         const auto& p = cur.filters[fi];
         if (! p.on)
         {
             filterWasOn[fi] = false;
+            if (gainIfOff)   // a switched-off filter still applies its volume and pan
+                filters[fi].applyGain (p, left, right, n);
             return false;
         }
         if (! filterWasOn[fi])
@@ -343,37 +350,20 @@ void SynthVoice::renderFilters (const SynthSettings& cur, float* outL, float* ou
     else
     {
         // Parallel: F2 and F3 both get F1's output (plus whatever is routed to them) and are summed.
-        // A filter that is off passes its own routed sources through; with both off F1 passes straight through.
+        // A filter that is off is still fed and still applies its volume / pan (it just doesn't filter).
         auto* pl = parallelScratch.getWritePointer (0);
         auto* pr = parallelScratch.getWritePointer (1);
         std::copy (l, l + n, pl);
         std::copy (r, r + n, pr);
+
         add (l, bus (1, 0)); add (r, bus (1, 1));
         add (pl, bus (2, 0)); add (pr, bus (2, 1));
 
-        const bool on2 = run (1, l, r);
-        const bool on3 = run (2, pl, pr);
+        run (1, l, r);
+        run (2, pl, pr);
 
-        if (on2 && on3)
-        {
-            std::copy (l, l + n, outL);  std::copy (r, r + n, outR);
-            add (outL, pl); add (outR, pr);
-        }
-        else if (on2)
-        {
-            std::copy (l, l + n, outL);  std::copy (r, r + n, outR);
-            add (outL, bus (2, 0)); add (outR, bus (2, 1));
-        }
-        else if (on3)
-        {
-            std::copy (pl, pl + n, outL);  std::copy (pr, pr + n, outR);
-            add (outL, bus (1, 0)); add (outR, bus (1, 1));
-        }
-        else
-        {
-            std::copy (l, l + n, outL);  std::copy (r, r + n, outR);   // F1 out + F2 sources
-            add (outL, bus (2, 0)); add (outR, bus (2, 1));
-        }
+        std::copy (l, l + n, outL);  std::copy (r, r + n, outR);
+        add (outL, pl); add (outR, pr);
     }
 
     add (outL, bus (3, 0));
@@ -513,7 +503,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& output, int startSam
             {
                 const auto& o = cur.osc[i];
                 const double semis = pitchNote - 69.0 + o.pitchSemis + extras.pitchSemis[i] + extras.globalPitch
-                                   + bendSemis + o.drift * driftUnit;
+                                   + bendSemis() + o.drift * driftUnit;
                 const double hz = 440.0 * std::pow (2.0, semis / 12.0);
                 oscHz[i] = hz;
 
@@ -568,12 +558,13 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& output, int startSam
                 }
             }
 
-            if (cur.noise.on)
-            {
-                // Noise rate follows the played note (bend + voice pitch), scaled by its key track amount
-                const double semis = pitchNote - NoiseGen::refNote + extras.globalPitch + bendSemis;
-                noise.render (cur.noise, semis, busL (cur.noise.output), busR (cur.noise.output), n, envFor (cur.noise.ampEnv));
-            }
+            for (size_t k = 0; k < noises.size(); ++k)
+                if (cur.noises[k].on)
+                {
+                    // Noise rate follows the played note (bend + voice pitch), scaled by its key track amount
+                    const double semis = pitchNote - NoiseGen::refNote + extras.globalPitch + bendSemis();
+                    noises[k].render (cur.noises[k], semis, busL (cur.noises[k].output), busR (cur.noises[k].output), n, envFor (cur.noises[k].ampEnv));
+                }
 
             // Filters on the routed sources (stereo: unison spread / pans are already applied)
             renderFilters (cur, l + off, r + off, off, n);

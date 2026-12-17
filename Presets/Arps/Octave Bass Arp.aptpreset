@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Octave Bass Arp" category="Arps" author="Aptum Factory" version="1">
+  <Description>Octave-jumping synth bass, 1/16 up over two octaves: italo and synthwave drive.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Sub"/>
+  <Param id="arp_on" value="on"/>
+  <Param id="arp_mode" value="Up"/>
+  <Param id="arp_rate" value="1/16"/>
+  <Param id="arp_octaves" value="2"/>
+  <Param id="arp_gate" value="0.45"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_level" value="0.7"/>
+  <Param id="sub1_on" value="on"/>
+  <Param id="sub1_wave" value="Pulse"/>
+  <Param id="sub1_level" value="0.35"/>
+  <Param id="amp_attack" value="0.5"/>
+  <Param id="amp_decay" value="200"/>
+  <Param id="amp_sustain" value="0.2"/>
+  <Param id="amp_release" value="60"/>
+  <Param id="env2_attack" value="0.5"/>
+  <Param id="env2_decay" value="120"/>
+  <Param id="env2_sustain" value="0"/>
+  <Param id="env2_release" value="80"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="MG LP 24"/>
+  <Param id="filter1_cutoff" value="400"/>
+  <Param id="filter1_res" value="0.3"/>
+  <Param id="filter1_drive" value="0.2"/>
+  <Param id="filter1_key" value="0.5"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.3"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Sub 1 Level"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="master_gain" value="-1.3"/>
+</AptumPreset>

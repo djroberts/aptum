@@ -21,18 +21,22 @@ public:
     int getSource() const noexcept { return source; }
 
     std::function<void (int source, const juce::MouseEvent&)> onDrag, onDrop;
+    std::function<void()> onDoubleClick;
+    void setFontHeight (float h) { fontHeight = h; repaint(); }
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override  { repaint(); }
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override { if (onDoubleClick) onDoubleClick(); }
 
 private:
     juce::Colour accent;
     int source = SrcNone;
     juce::String text;
     bool dragging = false;
+    float fontHeight = 15.0f;
 };
 
 //==============================================================================

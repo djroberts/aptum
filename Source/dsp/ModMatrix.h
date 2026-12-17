@@ -20,7 +20,7 @@ enum class DestField
     NoiseLevel, NoiseTone, NoisePan, NoiseKey, NoiseRate,
     EnvAttack, EnvDecay, EnvSustain, EnvRelease, EnvAttackCurve, EnvDecayCurve, EnvReleaseCurve, EnvVolume,
     LfoRate, LfoPhase, LfoDelay, LfoFade, LfoSmooth, LfoVolume,
-    OscXMod, OscSweep
+    OscXMod, OscSweep, FilterPan
 };
 
 /** A modulation destination. Real ones mirror a parameter (modulation moves the knob

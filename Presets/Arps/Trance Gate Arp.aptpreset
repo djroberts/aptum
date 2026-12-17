@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Trance Gate Arp" category="Arps" author="Aptum Factory" version="1">
+  <Description>Supersaw chord-mode arp with a rhythmic 16-step gate pattern and accents.</Description>
+  <Macro index="1" name="Bright"/>
+  <Param id="arp_on" value="on"/>
+  <Param id="arp_mode" value="Chord"/>
+  <Param id="arp_rate" value="1/16"/>
+  <Param id="arp_octaves" value="1"/>
+  <Param id="arp_gate" value="0.6"/>
+  <Param id="arp_step3" value="off"/>
+  <Param id="arp_step6" value="off"/>
+  <Param id="arp_step11" value="off"/>
+  <Param id="arp_step14" value="off"/>
+  <Param id="arp_accent1" value="on"/>
+  <Param id="arp_accent5" value="on"/>
+  <Param id="arp_accent9" value="on"/>
+  <Param id="arp_accent13" value="on"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_unison" value="7"/>
+  <Param id="osc1_detune" value="24"/>
+  <Param id="osc1_spread" value="1"/>
+  <Param id="osc1_level" value="0.5"/>
+  <Param id="amp_attack" value="0.5"/>
+  <Param id="amp_decay" value="200"/>
+  <Param id="amp_sustain" value="0.2"/>
+  <Param id="amp_release" value="80"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JP-8 LP 24"/>
+  <Param id="filter1_cutoff" value="2500"/>
+  <Param id="filter1_res" value="0.15"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.3"/>
+  <Param id="fx5_on" value="on"/>
+  <Param id="fx5_mode" value="1"/>
+  <Param id="fx5_mix" value="0.2"/>
+  <Param id="fx5_p1" value="0.6841"/>
+  <Param id="fx5_p2" value="0.3571"/>
+  <Param id="fx5_p3" value="0.5"/>
+  <Param id="fx5_p4" value="0.5333"/>
+  <Param id="fx5_p5" value="0"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="3"/>
+  <Param id="fx6_mix" value="0.25"/>
+  <Param id="fx6_p1" value="0.6169"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="master_gain" value="0.5"/>
+  <Param id="mod1_src" value="Velocity"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.2"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.3"/>
+</AptumPreset>

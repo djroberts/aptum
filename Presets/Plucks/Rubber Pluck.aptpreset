@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Rubber Pluck" category="Plucks" author="Aptum Factory" version="1">
+  <Description>An elastic pluck with a pitch bend at the attack and a resonant filter: boingy and fun.</Description>
+  <Macro index="1" name="Boing"/>
+  <Macro index="2" name="Reso"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_level" value="0.65"/>
+  <Param id="amp_attack" value="0.5"/>
+  <Param id="amp_decay" value="400"/>
+  <Param id="amp_sustain" value="0"/>
+  <Param id="amp_release" value="150"/>
+  <Param id="env2_attack" value="0.5"/>
+  <Param id="env2_decay" value="100"/>
+  <Param id="env2_sustain" value="0"/>
+  <Param id="env2_release" value="70"/>
+  <Param id="env2_decay_curve" value="0.4"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="SM LP"/>
+  <Param id="filter1_cutoff" value="400"/>
+  <Param id="filter1_res" value="0.5"/>
+  <Param id="filter1_drive" value="0.1"/>
+  <Param id="filter1_key" value="0.5"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Voice Pitch"/>
+  <Param id="mod1_amt" value="0.1"/>
+  <Param id="mod2_src" value="Env 2"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.4"/>
+  <Param id="mod3_src" value="Macro 1"/>
+  <Param id="mod3_dst" value="Env 2 Decay"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="mod4_src" value="Macro 2"/>
+  <Param id="mod4_dst" value="Filter 1 Resonance"/>
+  <Param id="mod4_amt" value="0.25"/>
+  <Param id="master_gain" value="-6.4"/>
+</AptumPreset>

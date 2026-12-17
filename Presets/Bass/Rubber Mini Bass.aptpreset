@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Rubber Mini Bass" category="Bass" author="Aptum Factory" version="1">
+  <Description>Two detuned Mini saws and a square sub into a driven ladder with a snappy filter envelope. Legato with a short glide.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Pluck"/>
+  <Macro index="3" name="Grit"/>
+  <Macro index="4" name="Sub"/>
+  <Param id="voice_mode" value="Legato"/>
+  <Param id="voice_glide" value="45"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_model" value="Mini D"/>
+  <Param id="osc1_level" value="0.65"/>
+  <Param id="osc2_saw_on" value="on"/>
+  <Param id="osc2_saw_level" value="0.8"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="off"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_model" value="Mini D"/>
+  <Param id="osc2_fine" value="6"/>
+  <Param id="osc2_level" value="0.55"/>
+  <Param id="sub1_on" value="on"/>
+  <Param id="sub1_wave" value="Pulse"/>
+  <Param id="sub1_level" value="0.55"/>
+  <Param id="amp_attack" value="0"/>
+  <Param id="amp_decay" value="0"/>
+  <Param id="amp_sustain" value="1"/>
+  <Param id="amp_release" value="70"/>
+  <Param id="env2_attack" value="0.5"/>
+  <Param id="env2_decay" value="320"/>
+  <Param id="env2_sustain" value="0.12"/>
+  <Param id="env2_release" value="120"/>
+  <Param id="env2_decay_curve" value="0.5"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="MG LP 24"/>
+  <Param id="filter1_cutoff" value="260"/>
+  <Param id="filter1_res" value="0.34"/>
+  <Param id="filter1_drive" value="0.4"/>
+  <Param id="filter1_key" value="0.5"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.36"/>
+  <Param id="mod2_src" value="Velocity"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.14"/>
+  <Param id="mod3_src" value="Mod Wheel"/>
+  <Param id="mod3_dst" value="Filter 1 Resonance"/>
+  <Param id="mod3_amt" value="0.4"/>
+  <Param id="mod4_src" value="Macro 1"/>
+  <Param id="mod4_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod4_amt" value="0.3"/>
+  <Param id="mod5_src" value="Macro 2"/>
+  <Param id="mod5_dst" value="Env 2 Decay"/>
+  <Param id="mod5_amt" value="-0.25"/>
+  <Param id="mod6_src" value="Macro 3"/>
+  <Param id="mod6_dst" value="Filter 1 Drive"/>
+  <Param id="mod6_amt" value="0.5"/>
+  <Param id="mod7_src" value="Macro 4"/>
+  <Param id="mod7_dst" value="Sub 1 Level"/>
+  <Param id="mod7_amt" value="0.4"/>
+  <Param id="master_gain" value="0"/>
+</AptumPreset>

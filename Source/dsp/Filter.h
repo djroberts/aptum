@@ -53,6 +53,7 @@ class FilterSlot
 {
 public:
     static constexpr int controlInterval = 16;
+    static constexpr int maxDisperserPoles = 100;
 
     /** Cutoff knob glide. Longer than paramSmoothingSeconds: host / UI updates arrive once per
         block, and a short glide turns a knob sweep into audible steps. Modulation bypasses it. */
@@ -65,6 +66,9 @@ public:
         unsmoothed so envelopes stay snappy) is interpolated from modOctStart to modOctEnd. */
     void process (const FilterSettings&, float* l, float* r, int numSamples,
                   float modOctStart, float modOctEnd, float midiNote) noexcept;
+
+    /** Volume and pan only (filter switched off): same smoothed gains as process(), no filtering. */
+    void applyGain (const FilterSettings&, float* l, float* r, int numSamples) noexcept;
 
     /** A/B switch for tests: false keeps every type at the base rate. */
     void setOversamplingAllowed (bool allowed) noexcept { oversamplingAllowed = allowed; }
@@ -79,6 +83,11 @@ private:
         std::array<double, 4> ladder {};
         std::array<double, 5> otaEst {};   // OTA ladder: last input + stage outputs, for the tanh linearisation
         double svf1a = 0, svf2a = 0, svf1b = 0, svf2b = 0, onePole = 0;
+        std::array<double, maxDisperserPoles> dispX {}, dispY {};   // Disperser all-pass states
+        double dispLast = 0;
+        std::array<float, 16384> delay {};   // comb delay line
+        int    wpos = 0;
+        double lpState = 0, shPhase = 0, shHold = 0;
     };
 
     void updateCoefficients (int type, double cutoffHz, double res) noexcept;
@@ -95,6 +104,9 @@ private:
     double steinerTick (Chan&, double x, int type) noexcept;
     static bool isSteiner (int type) noexcept { return type >= FilterSteinerLp && type <= FilterSteinerHp; }
     double oversampledTick (int channel, float x, int type) noexcept;   // drive + tick at 2x
+    double disperserTick (Chan&, double x) noexcept;
+    double combTick (Chan&, double x, int type) noexcept;
+    double miscTick (Chan&, double x, int type) noexcept;
     double nextNoise() noexcept;
 
     /** Feedback gain at full resonance for the ladder types (0 for the others). */
@@ -118,12 +130,16 @@ private:
     double moogComp = 1.0;            // Moog ladder input gain (partial bass compensation)
     double ms20K = 0.0;               // MS-20 feedback gain (2 = oscillation edge)
     double steinerK = 0.0;            // Steiner-Parker feedback gain (2 = oscillation edge)
+    int    dispPoles = 48;
+    double combDelay = 100.0, combFb = 0.0, shInc = 1.0;   // comb delay (samples), feedback; sample-hold increment
+    Svf svfC, svfD;
+    double dispA = 0.0, dispFb = 0.0;   // Disperser all-pass coefficient and feedback
     double humpGain = 0.0;            // Juno HP resonance bump
     Svf svfA, svfB;
 
     std::array<Chan, 2> chans {};
     double smoothedLog2Hz = 0.0, smoothedRes = 0.0, smoothCoeff = 0.1, cutoffCoeff = 0.02;
-    float  currentVolume = 1.0f, smoothedDrive = 0.0f, volumeCoeff = 0.01f;
+    float  currentPan = 0.0f, currentVolume = 1.0f, smoothedDrive = 0.0f, volumeCoeff = 0.01f;
     float  driveGain = 1.0f, makeup = 1.0f;   // from smoothedDrive, refreshed per control tick
     bool   primed = false;            // first block jumps straight to the target (no glide on note start)
     int    controlCountdown = 0;

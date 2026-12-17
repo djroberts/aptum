@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Muted Guitar" category="Plucks" author="Aptum Factory" version="1">
+  <Description>Very short, slightly driven pulse pluck: palm-muted guitar for funk and disco lines.</Description>
+  <Macro index="1" name="Mute"/>
+  <Macro index="2" name="Grit"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.4"/>
+  <Param id="osc1_pulse_on" value="on"/>
+  <Param id="osc1_pulse_level" value="0.8"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_pulse_width" value="0.4"/>
+  <Param id="osc1_level" value="0.7"/>
+  <Param id="amp_attack" value="0.5"/>
+  <Param id="amp_decay" value="180"/>
+  <Param id="amp_sustain" value="0"/>
+  <Param id="amp_release" value="60"/>
+  <Param id="env2_attack" value="0.5"/>
+  <Param id="env2_decay" value="90"/>
+  <Param id="env2_sustain" value="0"/>
+  <Param id="env2_release" value="60"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="MG LP 24"/>
+  <Param id="filter1_cutoff" value="700"/>
+  <Param id="filter1_res" value="0.2"/>
+  <Param id="filter1_drive" value="0.35"/>
+  <Param id="filter1_key" value="0.6"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Velocity"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.15"/>
+  <Param id="mod3_src" value="Macro 1"/>
+  <Param id="mod3_dst" value="Env 1 Decay"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="mod4_src" value="Macro 2"/>
+  <Param id="mod4_dst" value="Filter 1 Drive"/>
+  <Param id="mod4_amt" value="0.4"/>
+  <Param id="master_gain" value="-0.2"/>
+</AptumPreset>

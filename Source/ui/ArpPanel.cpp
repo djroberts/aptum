@@ -77,29 +77,148 @@ void ArpNoteStrip::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-ArpPanel::ArpPanel (juce::AudioProcessorValueTreeState& s, std::function<int()> currentNote, juce::Colour accent)
+ArpStepGrid::ArpStepGrid (juce::AudioProcessorValueTreeState& s, std::function<int()> currentStep, juce::Colour a)
+    : getStep (std::move (currentStep)), accent (a)
+{
+    for (int i = 0; i < 16; ++i)
+    {
+        stepParams[(size_t) i] = s.getParameter (ParamIDs::arpStepID (i));
+        accentParams[(size_t) i] = s.getParameter (ParamIDs::arpAccentID (i));
+    }
+    lengthParam = s.getParameter (ParamIDs::arpSteps);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    setTooltip ("Click: play / rest.  Shift- or right-click: accent (louder).  Drag to paint several steps");
+    startTimerHz (30);
+}
+
+void ArpStepGrid::timerCallback()
+{
+    if (! isShowing())
+        return;
+    juce::uint64 state = 0;
+    for (int i = 0; i < 16; ++i)
+    {
+        if (stepParams[(size_t) i]->getValue() > 0.5f)   state |= 1ull << i;
+        if (accentParams[(size_t) i]->getValue() > 0.5f) state |= 1ull << (16 + i);
+    }
+    state |= (juce::uint64) juce::roundToInt (lengthParam->convertFrom0to1 (lengthParam->getValue())) << 32;
+    state |= (juce::uint64) (getStep() + 1) << 40;
+    if (state != shown)
+    {
+        shown = state;
+        repaint();
+    }
+}
+
+juce::Rectangle<float> ArpStepGrid::cell (int step) const
+{
+    auto b = getLocalBounds().toFloat();
+    const float groupGap = 6.0f, gap = 3.0f;
+    const float w = (b.getWidth() - 3 * groupGap - 15 * gap) / 16.0f;
+    const float x = b.getX() + (float) step * (w + gap) + (float) (step / 4) * (groupGap - gap);
+    return { x, b.getY(), w, b.getHeight() };
+}
+
+int ArpStepGrid::stepAt (juce::Point<float> p) const
+{
+    for (int i = 0; i < 16; ++i)
+        if (cell (i).expanded (2.0f, 0.0f).contains (p))
+            return i;
+    return -1;
+}
+
+void ArpStepGrid::paint (juce::Graphics& g)
+{
+    const int length = juce::roundToInt (lengthParam->convertFrom0to1 (lengthParam->getValue()));
+    const int playing = getStep();
+
+    for (int i = 0; i < 16; ++i)
+    {
+        auto c = cell (i);
+        const bool active = i < length;
+        const bool on = stepParams[(size_t) i]->getValue() > 0.5f;
+        const bool acc = accentParams[(size_t) i]->getValue() > 0.5f;
+        const float alpha = active ? 1.0f : 0.3f;
+
+        // Accent lane (top strip) + step pad
+        auto accLane = c.removeFromTop (c.getHeight() * 0.28f);
+        c.removeFromTop (3.0f);
+
+        g.setColour ((acc ? accent.darker (0.3f) : theme::track).withMultipliedAlpha (alpha));
+        g.fillRoundedRectangle (accLane, 3.0f);
+
+        g.setColour ((on ? accent : theme::track).withMultipliedAlpha (on ? alpha * (acc ? 1.0f : 0.75f) : alpha));
+        g.fillRoundedRectangle (c, 4.0f);
+
+        if (i == playing && active)
+        {
+            g.setColour (theme::textStrong);
+            g.drawRoundedRectangle (c.reduced (0.5f), 4.0f, 2.0f);
+        }
+
+        g.setColour (on ? juce::Colours::white.withAlpha (alpha) : theme::textMuted.withMultipliedAlpha (alpha));
+        g.setFont (theme::font (11.0f, true));
+        g.drawText (juce::String (i + 1), c, juce::Justification::centred);
+    }
+}
+
+void ArpStepGrid::setStep (int step, bool accentLane, bool value)
+{
+    auto* p = (accentLane ? accentParams : stepParams)[(size_t) step];
+    if ((p->getValue() > 0.5f) == value)
+        return;
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (value ? 1.0f : 0.0f);
+    p->endChangeGesture();
+    timerCallback();
+}
+
+void ArpStepGrid::mouseDown (const juce::MouseEvent& e)
+{
+    const int step = stepAt (e.position);
+    if (step < 0)
+        return;
+    const bool accentLane = e.mods.isShiftDown() || e.mods.isPopupMenu()
+                            || e.position.y < cell (step).getY() + cell (step).getHeight() * 0.28f;
+    dragLane = accentLane ? 1 : 0;
+    dragValue = ! ((accentLane ? accentParams : stepParams)[(size_t) step]->getValue() > 0.5f);
+    setStep (step, accentLane, dragValue);
+}
+
+void ArpStepGrid::mouseDrag (const juce::MouseEvent& e)
+{
+    if (const int step = stepAt (e.position); step >= 0 && dragLane >= 0)
+        setStep (step, dragLane == 1, dragValue);
+}
+
+//==============================================================================
+ArpPanel::ArpPanel (juce::AudioProcessorValueTreeState& s, std::function<int()> currentNote,
+                    std::function<int()> currentStep, juce::Colour accent)
     : mode (s, ParamIDs::arpMode, accent,
             "Up / Down: ends played once. Up & Down: ends repeated. Converge: outside in. Diverge: inside out. "
             "Chord: all held notes each step, climbing the octaves"),
       strip (std::move (currentNote),
              [p = s.getRawParameterValue (ParamIDs::arpOn)] { return p->load() > 0.5f; }, accent),
+      steps (s, std::move (currentStep), accent),
       octaves  (s, ParamIDs::arpOctaves,  "Octaves",  accent),
       rate     (s, ParamIDs::arpRate,     "Rate",     accent),
       gate     (s, ParamIDs::arpGate,     "Gate",     accent),
       swing    (s, ParamIDs::arpSwing,    "Swing",    accent),
       repeats  (s, ParamIDs::arpRepeats,  "Repeats",  accent),
-      velocity (s, ParamIDs::arpVelocity, "Velocity", accent)
+      velocity (s, ParamIDs::arpVelocity, "Velocity", accent),
+      length   (s, ParamIDs::arpSteps,    "Steps",    accent)
 {
     enabled.setButtonText ("ARP");
     latch.setButtonText ("LATCH");
     enabled.setTooltip ("Arpeggiator on / off. Steps lock to the host beat while it plays, otherwise run from the first key");
     latch.setTooltip ("Keep playing after the keys are released; the next chord replaces the latched one");
     rate.slider.setTooltip ("Step length (D = dotted, T = triplet)");
+    length.slider.setTooltip ("Pattern length in steps; the pattern loops independently of the notes");
     for (auto* t : { &enabled, &latch })
         t->setColour (juce::ToggleButton::tickColourId, accent);
 
-    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &latch, &mode, &strip,
-                                                             &octaves, &rate, &gate, &swing, &repeats, &velocity })
+    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &latch, &mode, &strip, &steps,
+                                                             &octaves, &rate, &gate, &swing, &repeats, &velocity, &length })
         addAndMakeVisible (c);
 
     enabledAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, ParamIDs::arpOn, enabled);
@@ -111,6 +230,9 @@ void ArpPanel::paint (juce::Graphics& g)
     g.setColour (theme::textMuted);
     g.setFont (theme::font (10.5f, true));
     g.drawText ("MODE", modeLabel, juce::Justification::centredRight);
+    g.drawText ("PATTERN", patternLabel, juce::Justification::centredLeft);
+    g.setFont (theme::font (11.0f));
+    g.drawText ("click: play / rest   -   top strip or shift-click: accent", patternLabel, juce::Justification::centredRight);
 }
 
 void ArpPanel::resized()
@@ -127,12 +249,17 @@ void ArpPanel::resized()
     modeLabel = row;
     b.removeFromTop (12);
 
-    strip.setBounds (b.removeFromTop (44));
-    b.removeFromTop (10);
+    strip.setBounds (b.removeFromTop (40));
+    b.removeFromTop (12);
+
+    patternLabel = b.removeFromTop (18);
+    b.removeFromTop (4);
+    steps.setBounds (b.removeFromTop (58));
+    b.removeFromTop (14);
 
     auto knobs = b.withSizeKeepingCentre (b.getWidth(), juce::jmin (b.getHeight(), 104));
-    const int w = knobs.getWidth() / 6;
-    for (auto* k : { &octaves, &rate, &gate, &swing, &repeats, &velocity })
+    const int w = knobs.getWidth() / 7;
+    for (auto* k : { &length, &octaves, &rate, &gate, &swing, &repeats, &velocity })
         k->setBounds (knobs.removeFromLeft (w));
 }
 

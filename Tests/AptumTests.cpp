@@ -127,6 +127,20 @@ int main (int argc, char** argv)
         s.mode = ArpConverge;
         check (ons (run (s, { 60, 62, 64, 65 }, blocks), 4) == std::vector<int> { 60, 65, 62, 64 }, "converge plays outside in");
 
+        {
+            // Pattern: 3 steps, step 2 rests, step 3 accented. Rest keeps the note for the next step.
+            ArpSettings p = s;
+            p.mode = ArpUp; p.steps = 3; p.stepMask = 0b101; p.accentMask = 0b100;
+            auto evs = run (p, { 60, 64, 67 }, blocks);
+            std::vector<Ev> on;
+            for (const auto& e : evs) if (e.on) on.push_back (e);
+            check (on.size() >= 4 && on[0].note == 60 && on[1].note == 64 && on[2].note == 67 && on[3].note == 60,
+                   "a rest skips the step without skipping the note");
+            check (on.size() >= 2 && std::abs (on[1].sample - 12000) <= 1, "the rested step leaves a gap of one step");
+            check (on.size() >= 4 && on[0].vel == 90 && on[1].vel == 90 + arpAccentBoost && on[2].vel == 90,
+                   "accented step plays louder, pattern loops after its length");
+        }
+
         s.mode = ArpUp; s.octaves = 2;
         check (ons (run (s, { 60, 64 }, blocks), 5) == std::vector<int> { 60, 64, 72, 76, 60 }, "two octaves climb an octave up");
         s.octaves = 1; s.repeats = 2;
@@ -372,11 +386,11 @@ int main (int argc, char** argv)
             }
         }
 
-        // Every selectable sub octave (0..-3) stays locked to the base clock
+        // Every selectable sub octave (-3..+3) stays locked to the base clock
         {
             Osc1Settings o;
             o.waveOn = { false, false, false, false };
-            for (int oct = 0; oct <= 3; ++oct)
+            for (int oct = -3; oct <= 3; ++oct)
             {
                 std::array<SubSettings, numSubs> subs {};
                 subs[0] = { true, SubSine, 1.0f, 0.25f, 0.5f, 0, 0, 0.0f, oct };
@@ -389,10 +403,10 @@ int main (int argc, char** argv)
                 float maxErr = 0.0f;
                 for (size_t n = 0; n < out.size(); ++n)
                 {
-                    const double expected = std::sin (twoPi * ((double) n / 64.0 / (double) (1 << oct) + 0.25));
+                    const double expected = std::sin (twoPi * ((double) n / 64.0 * (oct >= 0 ? 1.0 / (double) (1 << oct) : (double) (1 << -oct)) + 0.25));
                     maxErr = juce::jmax (maxErr, std::abs (out[n] / centre - (float) expected));
                 }
-                check (maxErr < 2e-3f, "sub octave -" + juce::String (oct) + " is locked to the base clock (err " + juce::String (maxErr, 5) + ")");
+                check (maxErr < 2e-3f, "sub octave " + juce::String (-oct) + " is locked to the base clock (err " + juce::String (maxErr, 5) + ")");
             }
         }
 
@@ -1667,6 +1681,62 @@ int main (int argc, char** argv)
         setParam (proc, ParamIDs::unison, 7.0f);
     }
 
+    // --- Factory patches: every file parses, every parameter / value resolves, and it plays ---
+    {
+        std::cout << "Factory patches" << std::endl;
+        const juce::File root (APTUM_FACTORY_PRESETS);
+        const auto entries = PresetManager::scan (root);
+        check (entries.size() >= 200, "found " + juce::String ((int) entries.size()) + " factory patches");
+
+        AptumAudioProcessor proc;
+        proc.prepareToPlay (48000.0, 512);
+        for (const auto& e : entries)
+        {
+            juce::StringArray problems;
+            const bool ok = proc.presets.load (e.file, &problems);
+            check (ok && problems.isEmpty(), e.category + " / " + e.name + " loads cleanly"
+                                                 + (problems.isEmpty() ? juce::String() : ": " + problems.joinIntoString ("; ")));
+            check (proc.presets.getCurrentName() == e.name, "  name attribute matches the file name");
+            if (auto xml = juce::XmlDocument::parse (e.file))
+                check (xml->getStringAttribute ("category") == e.category, "  category attribute matches the folder");
+
+            bool finite = true;
+            const float peak = renderPeak (proc, e.category == "Bass" ? 36 : 60, 160, finite);
+            check (finite && peak > 0.02f && peak < 1.5f, "  renders a sane level (peak " + juce::String (peak, 3) + ")");
+        }
+
+        // Round trip: save the current state, reset, load it back -> same parameter values
+        const auto before = proc.apvts.copyState().createXml();
+        auto xml = proc.presets.createXml ("Round Trip", "Test");
+        proc.presets.resetToDefaults();
+        juce::StringArray problems;
+        proc.presets.loadXml (*xml, &problems);
+        bool same = problems.isEmpty();
+        for (auto* p : proc.getParameters())
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+                same = same && std::abs (rp->getValue()
+                                         - rp->convertTo0to1 ((float) before->getChildByAttribute ("id", rp->getParameterID())->getDoubleAttribute ("value"))) < 1.0e-4f;
+        check (same, "save -> load round-trips every parameter");
+
+        // Macros: a patch's macro routes change the sound, and names travel with the patch
+        {
+            proc.presets.load (root.getChildFile ("Bass/Acid Squelch.aptpreset"));
+            check (proc.presets.getMacroName (0) == "Cutoff" && proc.presets.getMacroName (3) == "Grit", "macro names load with the patch");
+            bool fin = true;
+            const float closed = renderPeak (proc, 48, 60, fin);
+            setParam (proc, "macro1", 1.0f);
+            const float open = renderPeak (proc, 48, 60, fin);
+            check (fin && std::abs (open - closed) > 0.01f,
+                   "macro 1 (cutoff) changes the output (peak " + juce::String (closed, 3) + " -> " + juce::String (open, 3) + ")");
+            auto saved = proc.presets.createXml ("M", "Test");
+            proc.presets.resetToDefaults();
+            check (proc.presets.getMacroName (0) == "Macro 1", "init resets macro names");
+            proc.presets.loadXml (*saved);
+            check (proc.presets.getMacroName (0) == "Cutoff" && juce::approximatelyEqual (proc.apvts.getRawParameterValue ("macro1")->load(), 1.0f),
+                   "macro names and values round-trip");
+        }
+    }
+
     // --- FX rack: every type / mode stays finite and bounded, produces output, reverbs ring on ---
     {
         std::cout << "FX rack" << std::endl;
@@ -1935,24 +2005,24 @@ int main (int argc, char** argv)
             }
         }
 
-        // ARP tab: switch the matrix card over and snapshot it
+        // MOD page: matrix + arp replace the upper row
         {
             TabBar* matrixTabs = nullptr;
             ArpPanel* arpPanel = nullptr;
             std::function<void (juce::Component&)> find = [&] (juce::Component& c)
             {
                 if (auto* t = dynamic_cast<TabBar*> (&c))
-                    matrixTabs = t;   // the last tab bar added is the matrix / arp one
+                    matrixTabs = t;   // the last tab bar added is the SYNTH / MOD / FX page one
                 if (auto* a = dynamic_cast<ArpPanel*> (&c)) arpPanel = a;
                 for (auto* ch : c.getChildren()) find (*ch);
             };
             find (*editor);
-            check (matrixTabs != nullptr && arpPanel != nullptr && ! arpPanel->isVisible(), "arp panel exists, hidden behind the matrix");
+            check (matrixTabs != nullptr && arpPanel != nullptr && ! arpPanel->isVisible(), "arp panel exists, hidden on the SYNTH page");
             if (matrixTabs != nullptr && arpPanel != nullptr)
             {
                 setParam (proc, ParamIDs::arpOn, 1.0f);
                 matrixTabs->setSelected (1);
-                check (arpPanel->isVisible(), "ARP tab shows the arp panel");
+                check (arpPanel->isVisible(), "MOD page shows the arp panel");
                 auto arpImage = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
                 juce::File arpOut (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getSiblingFile ("aptum_arp.png"));
                 arpOut.deleteFile();
@@ -1963,25 +2033,24 @@ int main (int argc, char** argv)
             }
         }
 
-        // FX toggle: the rack replaces the whole second row; swapping cards swaps their parameters
+        // FX page: the rack replaces the upper row, filters stay; swapping cards swaps their parameters
         {
-            FxToggle* toggle = nullptr;
+            TabBar* toggle = nullptr;
             FxPanel* fxPanel = nullptr;
             FilterCard* filterCard = nullptr;
             std::function<void (juce::Component&)> find = [&] (juce::Component& c)
             {
-                if (auto* t = dynamic_cast<FxToggle*> (&c)) toggle = t;
+                if (auto* t = dynamic_cast<TabBar*> (&c)) toggle = t;   // last one: page tabs
                 if (auto* f = dynamic_cast<FxPanel*> (&c)) fxPanel = f;
                 if (auto* f = dynamic_cast<FilterCard*> (&c); f != nullptr && filterCard == nullptr) filterCard = f;
                 for (auto* ch : c.getChildren()) find (*ch);
             };
             find (*editor);
-            check (toggle != nullptr && fxPanel != nullptr && ! fxPanel->isVisible(), "FX toggle exists, rack hidden by default");
+            check (toggle != nullptr && fxPanel != nullptr && ! fxPanel->isVisible(), "page tabs exist, rack hidden by default");
             if (toggle != nullptr && fxPanel != nullptr && filterCard != nullptr)
             {
-                toggle->setToggleState (true, juce::dontSendNotification);
-                toggle->onClick();
-                check (fxPanel->isVisible() && ! filterCard->isVisible(), "FX toggle swaps the second row for the rack");
+                toggle->setSelected (AptumMainView::PageFx);
+                check (fxPanel->isVisible() && filterCard->isVisible(), "FX page shows the rack, filters stay visible");
 
                 auto fv = [&proc] (int s, const char* key) { return proc.apvts.getRawParameterValue (ParamIDs::fxID (s, key))->load(); };
                 setParam (proc, ParamIDs::fxID (0, "on").toRawUTF8(), 1.0f);
@@ -2003,9 +2072,36 @@ int main (int argc, char** argv)
                 juce::FileOutputStream fxStream (fxOut);
                 juce::PNGImageFormat().writeImageToStream (fxImage, fxStream);
 
-                toggle->setToggleState (false, juce::dontSendNotification);
-                toggle->onClick();
-                check (! fxPanel->isVisible() && filterCard->isVisible(), "FX toggle off restores filters / voicing / matrix");
+                toggle->setSelected (AptumMainView::PageSynth);
+                check (! fxPanel->isVisible() && filterCard->isVisible(), "SYNTH page hides the rack again");
+            }
+        }
+
+        // Keys switch: keyboard row along the bottom, window grows at the same scale
+        {
+            juce::ToggleButton* keys = nullptr;
+            std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+            {
+                if (auto* t = dynamic_cast<juce::ToggleButton*> (&c); t != nullptr && t->getButtonText() == "Keys") keys = t;
+                for (auto* ch : c.getChildren()) find (*ch);
+            };
+            find (*editor);
+            check (keys != nullptr && ! keys->getToggleState(), "Keys switch exists, keyboard hidden by default");
+            if (keys != nullptr)
+            {
+                const int h0 = editor->getHeight();
+                keys->setToggleState (true, juce::dontSendNotification);
+                keys->onClick();
+                check (editor->getHeight() == h0 + AptumMainView::keyboardHeight && proc.isKeyboardShown(),
+                       "showing the keyboard grows the window by its row");
+                auto keysImage = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+                juce::File keysOut (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getSiblingFile ("aptum_keys.png"));
+                keysOut.deleteFile();
+                juce::FileOutputStream keysStream (keysOut);
+                juce::PNGImageFormat().writeImageToStream (keysImage, keysStream);
+                keys->setToggleState (false, juce::dontSendNotification);
+                keys->onClick();
+                check (editor->getHeight() == h0, "hiding it shrinks the window back");
             }
         }
 

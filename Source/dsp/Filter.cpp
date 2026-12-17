@@ -472,6 +472,39 @@ void FilterSlot::updateCoefficients (int type, double cutoffHz, double res) noex
                 G = g / (1.0 + g);
             }
             break;
+        case FilterDisperser:
+            dispA = (1.0 - g) / (1.0 + g);
+            dispFb = 0.9 * res;
+            break;
+        case FilterCombPos: case FilterCombNeg: case FilterCombFf: case FilterDistComb:
+            combDelay = std::clamp (rate / cutoffHz, 2.0, 16380.0);
+            combFb = (type == FilterCombNeg ? -0.97 : type == FilterDistComb ? 1.05 : type == FilterCombFf ? 1.0 : 0.97) * res;
+            break;
+        case FilterNotch:
+            setSvf (svfA, g, 2.0 - 1.9 * res);
+            break;
+        case FilterDualNotch: case FilterDualBp:
+        {
+            auto gAt = [&] (double f) { return std::tan (pi * std::clamp (f, 10.0, 0.45 * fs) / rate); };
+            const double k = 2.0 - 1.85 * res;
+            setSvf (svfA, gAt (cutoffHz / 1.5), k);
+            setSvf (svfB, gAt (cutoffHz * 1.5), k);
+            break;
+        }
+        case FilterFormantA: case FilterFormantI: case FilterFormantU:
+        {
+            const double s = cutoffHz / 1000.0;
+            const double f1 = type == FilterFormantA ? 800.0 : type == FilterFormantI ? 270.0 : 325.0;
+            const double f2 = type == FilterFormantA ? 1150.0 : type == FilterFormantI ? 2140.0 : 700.0;
+            auto gAt = [&] (double f) { return std::tan (pi * std::clamp (f * s, 20.0, 0.45 * fs) / rate); };
+            const double k = 0.5 - 0.42 * res;
+            setSvf (svfA, gAt (f1), k);
+            setSvf (svfB, gAt (f2), k);
+            break;
+        }
+        case FilterSampleHold:
+            shInc = std::min (1.0, cutoffHz / fs);
+            break;
         default: break;
     }
 }
@@ -567,8 +600,103 @@ double FilterSlot::tick (Chan& c, double x, int type) noexcept
             return moogTick (c, x, type);
         case FilterSteinerLp: case FilterSteinerBp: case FilterSteinerHp:
             return steinerTick (c, x, type);
+        case FilterDisperser: return disperserTick (c, x);
+        case FilterCombPos: case FilterCombNeg: case FilterCombFf: case FilterDistComb:
+            return combTick (c, x, type);
+        case FilterNotch: case FilterDualBp: case FilterDualNotch:
+        case FilterFormantA: case FilterFormantI: case FilterFormantU: case FilterSampleHold:
+            return miscTick (c, x, type);
         default: return x;
     }
+}
+
+double FilterSlot::combTick (Chan& c, double x, int type) noexcept
+{
+    constexpr int mask = 16383;
+    const double rp = (double) c.wpos - combDelay;
+    const double fl = std::floor (rp);
+    const double frac = rp - fl;
+    const int i0 = (int) fl & mask;
+    const double d = c.delay[(size_t) i0] * (1.0 - frac) + c.delay[(size_t) ((i0 + 1) & mask)] * frac;
+    double y, store;
+    switch (type)
+    {
+        case FilterCombFf:
+            y = (x + combFb * d) / (1.0 + 0.5 * combFb);
+            store = x;
+            break;
+        case FilterDistComb:
+        {
+            c.lpState += 0.35 * (d - c.lpState);   // damping in the loop
+            y = fastTanh (x + combFb * c.lpState);
+            store = y;
+            break;
+        }
+        default:
+            y = x + combFb * d;
+            store = y;
+            y /= (1.0 + 0.5 * std::abs (combFb));
+            break;
+    }
+    c.delay[(size_t) c.wpos] = (float) store;
+    c.wpos = (c.wpos + 1) & mask;
+    return y;
+}
+
+double FilterSlot::miscTick (Chan& c, double x, int type) noexcept
+{
+    double bp, hp;
+    switch (type)
+    {
+        case FilterNotch:
+        {
+            const double lp = svfTick (svfA, x, c.svf1a, c.svf2a, bp, hp);
+            return lp + hp;
+        }
+        case FilterDualNotch:
+        {
+            double lp = svfTick (svfA, x, c.svf1a, c.svf2a, bp, hp);
+            const double first = lp + hp;
+            lp = svfTick (svfB, first, c.svf1b, c.svf2b, bp, hp);
+            return lp + hp;
+        }
+        case FilterDualBp:
+        {
+            svfTick (svfA, x, c.svf1a, c.svf2a, bp, hp);
+            const double a = bp * svfA.k;
+            svfTick (svfB, x, c.svf1b, c.svf2b, bp, hp);
+            return 0.7 * (a + bp * svfB.k);
+        }
+        case FilterSampleHold:
+            c.shPhase += shInc;
+            if (c.shPhase >= 1.0)
+            {
+                c.shPhase -= 1.0;
+                c.shHold = x;
+            }
+            return c.shHold;
+        default:   // formants: two band-passes, the second a little quieter
+        {
+            svfTick (svfA, x, c.svf1a, c.svf2a, bp, hp);
+            const double a = bp * svfA.k;
+            svfTick (svfB, x, c.svf1b, c.svf2b, bp, hp);
+            return a + 0.7 * bp * svfB.k;
+        }
+    }
+}
+
+double FilterSlot::disperserTick (Chan& c, double x) noexcept
+{
+    double v = x + dispFb * c.dispLast;
+    for (int k = 0; k < dispPoles; ++k)
+    {
+        const double y = dispA * (v + c.dispY[(size_t) k]) - c.dispX[(size_t) k];
+        c.dispX[(size_t) k] = v;
+        c.dispY[(size_t) k] = y;
+        v = y;
+    }
+    c.dispLast = v;
+    return v;
 }
 
 double FilterSlot::oversampledTick (int ch, float x, int type) noexcept
@@ -586,6 +714,7 @@ void FilterSlot::process (const FilterSettings& p, float* l, float* r, int numSa
                           float modOctStart, float modOctEnd, float midiNote) noexcept
 {
     const int type = std::clamp (p.type, 0, NumFilterTypes - 1);
+    dispPoles = std::clamp (p.poles, 1, maxDisperserPoles);
     const double targetLog2 = std::log2 (std::max (10.0f, p.cutoff));
     const double targetRes = std::clamp ((double) p.res, 0.0, 1.0);
     const double keyOct = (double) p.keyTrack * ((double) midiNote - 60.0) / 12.0;
@@ -596,6 +725,7 @@ void FilterSlot::process (const FilterSettings& p, float* l, float* r, int numSa
         smoothedRes = targetRes;
         smoothedDrive = std::clamp (p.drive, 0.0f, 1.0f);
         currentVolume = p.volume;
+        currentPan = p.pan;
         controlCountdown = 0;
         primed = true;
     }
@@ -627,18 +757,40 @@ void FilterSlot::process (const FilterSettings& p, float* l, float* r, int numSa
         }
 
         currentVolume += (p.volume - currentVolume) * volumeCoeff;
+        currentPan += (p.pan - currentPan) * volumeCoeff;
+        // Balance: unity at centre, the far side fades out (constant power towards the edge)
+        const float gainL = currentVolume * std::cos (0.5f * (float) pi * std::max (0.0f, currentPan));
+        const float gainR = currentVolume * std::cos (0.5f * (float) pi * std::max (0.0f, -currentPan));
         if (oversampling)
         {
-            l[i] = (float) oversampledTick (0, l[i], type) * currentVolume;
+            l[i] = (float) oversampledTick (0, l[i], type) * gainL;
             if (r != nullptr)
-                r[i] = (float) oversampledTick (1, r[i], type) * currentVolume;
+                r[i] = (float) oversampledTick (1, r[i], type) * gainR;
         }
         else
         {
-            l[i] = (float) tick (chans[0], driveSample (l[i], driveGain, makeup), type) * currentVolume;
+            l[i] = (float) tick (chans[0], driveSample (l[i], driveGain, makeup), type) * gainL;
             if (r != nullptr)
-                r[i] = (float) tick (chans[1], driveSample (r[i], driveGain, makeup), type) * currentVolume;
+                r[i] = (float) tick (chans[1], driveSample (r[i], driveGain, makeup), type) * gainR;
         }
+    }
+}
+
+void FilterSlot::applyGain (const FilterSettings& p, float* l, float* r, int numSamples) noexcept
+{
+    if (! primed)
+    {
+        currentVolume = p.volume;
+        currentPan = p.pan;
+    }
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        currentVolume += (p.volume - currentVolume) * volumeCoeff;
+        currentPan += (p.pan - currentPan) * volumeCoeff;
+        l[i] *= currentVolume * std::cos (0.5f * (float) pi * std::max (0.0f, currentPan));
+        if (r != nullptr)
+            r[i] *= currentVolume * std::cos (0.5f * (float) pi * std::max (0.0f, -currentPan));
     }
 }
 

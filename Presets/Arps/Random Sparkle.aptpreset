@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Random Sparkle" category="Arps" author="Aptum Factory" version="1">
+  <Description>Random-order bell arp over three octaves with long ping-pong echoes. Hold a chord and let it twinkle.</Description>
+  <Macro index="1" name="Sparkle"/>
+  <Macro index="2" name="Decay"/>
+  <Param id="arp_on" value="on"/>
+  <Param id="arp_mode" value="Random"/>
+  <Param id="arp_rate" value="1/16"/>
+  <Param id="arp_octaves" value="3"/>
+  <Param id="arp_gate" value="0.3"/>
+  <Param id="osc1_saw_on" value="off"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="on"/>
+  <Param id="osc1_sine_level" value="0.8"/>
+  <Param id="osc1_tri_on" value="on"/>
+  <Param id="osc1_tri_level" value="0.3"/>
+  <Param id="osc1_octave" value="1"/>
+  <Param id="osc1_level" value="0.6"/>
+  <Param id="osc2_saw_on" value="off"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="on"/>
+  <Param id="osc2_sine_level" value="0.8"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_octave" value="3"/>
+  <Param id="osc2_level" value="0.08"/>
+  <Param id="amp_attack" value="0.5"/>
+  <Param id="amp_decay" value="400"/>
+  <Param id="amp_sustain" value="0"/>
+  <Param id="amp_release" value="300"/>
+  <Param id="amp_decay_curve" value="0.6"/>
+  <Param id="fx5_on" value="on"/>
+  <Param id="fx5_mode" value="1"/>
+  <Param id="fx5_mix" value="0.35"/>
+  <Param id="fx5_p1" value="0.6841"/>
+  <Param id="fx5_p2" value="0.5612"/>
+  <Param id="fx5_p3" value="0.5"/>
+  <Param id="fx5_p4" value="0.5333"/>
+  <Param id="fx5_p5" value="0"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="4"/>
+  <Param id="fx6_mix" value="0.35"/>
+  <Param id="fx6_p1" value="0.7862"/>
+  <Param id="fx6_p2" value="0.7005"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="1"/>
+  <Param id="fx6_p5" value="0.8"/>
+  <Param id="mod1_src" value="Macro 1"/>
+  <Param id="mod1_dst" value="Osc 2 Level"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Macro 2"/>
+  <Param id="mod2_dst" value="Env 1 Decay"/>
+  <Param id="mod2_amt" value="0.3"/>
+  <Param id="master_gain" value="-9.9"/>
+</AptumPreset>

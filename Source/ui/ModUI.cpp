@@ -10,6 +10,7 @@ juce::Colour modSourceColour (int s)
 {
     if (s >= SrcEnv1 && s <= SrcEnv4) return theme::env;
     if (s >= SrcLfo1 && s <= SrcLfo4) return theme::lfo;
+    if (s >= SrcMacro1 && s <= SrcMacro4) return theme::macro;
     switch (s)
     {
         case SrcVelocity:   return theme::saw;
@@ -57,8 +58,8 @@ void ModSourceHandle::paint (juce::Graphics& g)
 
     row.removeFromLeft (10.0f);
     g.setColour (theme::textStrong);
-    g.setFont (theme::font (15.0f, true));
-    g.drawText (text, row, juce::Justification::centredLeft);
+    g.setFont (theme::font (fontHeight, true));
+    g.drawFittedText (text, row.toNearestInt().withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
 
     // Grip dots on the right
     auto grip = row.removeFromRight (10.0f).withSizeKeepingCentre (8.0f, 12.0f);
@@ -106,10 +107,15 @@ void WireOverlay::paint (juce::Graphics& g)
 
     if (! target.isEmpty())
     {
-        g.setColour (colour.withAlpha (0.12f));
-        g.fillEllipse (target.expanded (6.0f));
-        g.setColour (colour);
-        g.drawEllipse (target.expanded (6.0f), 2.0f);
+        // Light the control up: a soft, feathered glow with a gentle tint (no hard outline)
+        const float corner = 8.0f;
+        for (int i = 6; i >= 1; --i)
+        {
+            g.setColour (colour.withAlpha (0.035f));
+            g.fillRoundedRectangle (target.expanded ((float) i * 2.0f), corner + (float) i * 2.0f);
+        }
+        g.setColour (colour.withAlpha (0.22f));
+        g.fillRoundedRectangle (target.expanded (2.0f), corner);
     }
 
     // Cable with a little gravity sag

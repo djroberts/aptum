@@ -9,6 +9,7 @@
 #include "dsp/AptumSynth.h"
 #include "dsp/Arpeggiator.h"
 #include "dsp/Effects.h"
+#include "PresetManager.h"
 
 class AptumAudioProcessor final : public juce::AudioProcessor
 {
@@ -43,7 +44,15 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState apvts;
+    aptum::PresetManager presets { apvts };
     juce::MidiKeyboardState keyboardState;
+
+    /** On-screen wheels. The UI writes (pitch -1..1, mod 0..1); processBlock turns changes into MIDI.
+        The displayed values also follow wheel messages from a real controller. */
+    void setUiPitchWheel (float v) noexcept { uiPitch.store (v); uiPitchDirty.store (true); }
+    void setUiModWheel (float v) noexcept   { uiMod.store (v);   uiModDirty.store (true); }
+    float getPitchWheelDisplay() const noexcept { return uiPitch.load(); }
+    float getModWheelDisplay() const noexcept   { return uiMod.load(); }
 
     /** Modulation state shared with the editor (live offsets, LFO phases). */
     aptum::ModContext& getModContext() noexcept { return *modContext; }
@@ -62,8 +71,13 @@ public:
     int getEditorWidth() const noexcept       { return editorWidth.load (std::memory_order_relaxed); }
     void setEditorWidth (int w) noexcept      { editorWidth.store (w, std::memory_order_relaxed); }
 
+    /** On-screen keyboard shown under the panels. Saved with the plugin state. */
+    bool isKeyboardShown() const noexcept     { return keyboardShown.load (std::memory_order_relaxed); }
+    void setKeyboardShown (bool b) noexcept   { keyboardShown.store (b, std::memory_order_relaxed); }
+
 private:
     std::atomic<int> editorWidth { 0 };
+    std::atomic<bool> keyboardShown { false };
 
     void updateSettings();
     void scanMidi (const juce::MidiBuffer&, int numSamples);
@@ -102,9 +116,10 @@ private:
         std::array<Env, aptum::numEnvs> envs {};
         struct Noise { std::atomic<float>* on {}; std::atomic<float>* type {}; std::atomic<float>* level {};
                        std::atomic<float>* tone {}; std::atomic<float>* pan {}; std::atomic<float>* env {};
-                       std::atomic<float>* key {}; std::atomic<float>* rate {}; std::atomic<float>* out {}; } noise;
+                       std::atomic<float>* key {}; std::atomic<float>* rate {}; std::atomic<float>* out {}; };
+        std::array<Noise, aptum::numNoises> noises {};
         struct Filter { std::atomic<float>* on {}; std::atomic<float>* type {}; std::atomic<float>* cutoff {}; std::atomic<float>* res {};
-                        std::atomic<float>* drive {}; std::atomic<float>* key {}; std::atomic<float>* volume {}; };
+                        std::atomic<float>* drive {}; std::atomic<float>* key {}; std::atomic<float>* volume {}; std::atomic<float>* pan {}; std::atomic<float>* poles {}; };
         struct Lfo { std::atomic<float>* shape {}; std::atomic<float>* rate {}; std::atomic<float>* sync {}; std::atomic<float>* division {};
                      std::atomic<float>* trigger {}; std::atomic<float>* mono {}; std::atomic<float>* phase {}; std::atomic<float>* delay {};
                      std::atomic<float>* fade {}; std::atomic<float>* smooth {}; std::atomic<float>* volume {}; };
@@ -116,10 +131,14 @@ private:
         std::atomic<float>* voiceMode = nullptr;
         std::atomic<float>* glideTime = nullptr;
         std::atomic<float>* glideAlways = nullptr;
+        std::atomic<float>* bendUp = nullptr;
+        std::array<std::atomic<float>*, aptum::numMacros> macros {};
+        std::atomic<float>* bendDown = nullptr;
         std::atomic<float>* masterGain = nullptr;
         struct Arp { std::atomic<float>* on {}; std::atomic<float>* mode {}; std::atomic<float>* octaves {}; std::atomic<float>* rate {};
                      std::atomic<float>* gate {}; std::atomic<float>* swing {}; std::atomic<float>* repeats {}; std::atomic<float>* latch {};
-                     std::atomic<float>* velocity {}; } arp;
+                     std::atomic<float>* velocity {}; std::atomic<float>* steps {};
+                     std::array<std::atomic<float>*, aptum::arpMaxSteps> step {}, accent {}; } arp;
         struct Fx { std::atomic<float>* type {}; std::atomic<float>* on {}; std::atomic<float>* mode {}; std::atomic<float>* mix {};
                     std::array<std::atomic<float>*, aptum::numFxParams> p {}; };
         std::array<Fx, aptum::numFxSlots> fx {};
@@ -151,6 +170,8 @@ private:
     double hostBpm = 120.0, hostPpq = 0.0;
     bool hostPlaying = false;
     float modWheel = 0.0f, pressure = 0.0f;
+    std::atomic<float> uiPitch { 0.0f }, uiMod { 0.0f };
+    std::atomic<bool> uiPitchDirty { false }, uiModDirty { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AptumAudioProcessor)
 };

@@ -13,6 +13,9 @@ class VoicingPanel final : public juce::Component
 public:
     VoicingPanel (juce::AudioProcessorValueTreeState& state, juce::Colour accent);
 
+    /** Width the compact (header) strip needs. */
+    static constexpr int compactWidth = 16 + 44 + 96 + 28 + 46 + 88 + 24 + 84 + 16;
+
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -22,7 +25,10 @@ private:
     juce::ToggleButton always;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> alwaysAttachment;
 
-    juce::Rectangle<int> modeLabel;
+    bool isCompact() const { return getHeight() < 100; }   // header strip instead of a card
+
+    juce::Rectangle<int> modeLabel, glideLabel;
+    std::vector<int> dividers;
 };
 
 } // namespace aptum

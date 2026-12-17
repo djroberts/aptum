@@ -121,6 +121,17 @@ namespace
             sweep->overshoot = true;
         }
 
+        // Appended after the sweeps so saved destination indices stay valid
+        for (int f = 0; f < numFilters; ++f)
+            add ("filter" + juce::String (f + 1) + "_pan", "Filter " + juce::String (f + 1), "Pan", DestField::FilterPan, f);
+
+        // Noise 2 comes last for the same reason
+        add ("noise2_level", "Noise 2", "Level", DestField::NoiseLevel, 1);
+        add ("noise2_tone",  "Noise 2", "Tone",  DestField::NoiseTone, 1);
+        add ("noise2_pan",   "Noise 2", "Pan",   DestField::NoisePan, 1);
+        add ("noise2_key",   "Noise 2", "Key Track", DestField::NoiseKey, 1);
+        add ("noise2_rate",  "Noise 2", "Rate",  DestField::NoiseRate, 1);
+
         return d;
     }
 }
@@ -143,7 +154,8 @@ int findModDest (const juce::String& paramID)
 juce::StringArray modSourceNames()
 {
     return { "None", "Env 1", "Env 2", "Env 3", "Env 4", "LFO 1", "LFO 2", "LFO 3", "LFO 4",
-             "Velocity", "Note", "Mod Wheel", "Aftertouch", "Pitch Bend", "Random" };
+             "Velocity", "Note", "Mod Wheel", "Aftertouch", "Pitch Bend", "Random",
+             "Macro 1", "Macro 2", "Macro 3", "Macro 4" };
 }
 
 bool modSourceIsBipolar (int s) noexcept
@@ -185,13 +197,14 @@ void applyModDest (const ModDest& d, float v, float base, SynthSettings& s, Voic
         case DestField::FilterDrive:   s.filters[i].drive = v; break;
         case DestField::FilterKey:     s.filters[i].keyTrack = v; break;
         case DestField::FilterVolume:  s.filters[i].volume = v; break;
+        case DestField::FilterPan:     s.filters[i].pan = v; break;
         case DestField::GlobalPitch:   x.globalPitch = v; break;
         case DestField::VoiceLevel:    x.voiceLevel = v; break;
-        case DestField::NoiseLevel:    s.noise.level = v; break;
-        case DestField::NoiseTone:     s.noise.tone = v; break;
-        case DestField::NoisePan:      s.noise.pan = v; break;
-        case DestField::NoiseKey:      s.noise.keyTrack = v; break;
-        case DestField::NoiseRate:     s.noise.rate = v; break;
+        case DestField::NoiseLevel:    s.noises[i].level = v; break;
+        case DestField::NoiseTone:     s.noises[i].tone = v; break;
+        case DestField::NoisePan:      s.noises[i].pan = v; break;
+        case DestField::NoiseKey:      s.noises[i].keyTrack = v; break;
+        case DestField::NoiseRate:     s.noises[i].rate = v; break;
 
         // Envelope times are plain ms here, stored in seconds
         case DestField::EnvAttack:       s.envs[i].attack = v * 0.001f; break;

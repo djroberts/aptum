@@ -100,19 +100,19 @@ void OscPanel::resized()
     auto b = getLocalBounds().reduced (18, 0);
     auto titleRow = b.removeFromTop (titleHeight);
     model.setBounds (titleRow.removeFromRight (130).withSizeKeepingCentre (130, 24).translated (0, 2));
-    titleRow.removeFromRight (8);
+    titleRow.removeFromRight (4);
     modelLabel = titleRow.removeFromRight (50).withSizeKeepingCentre (46, 24).translated (0, 2);
-    titleRow.removeFromRight (8);
+    titleRow.removeFromRight (4);
     outSelector.setBounds (titleRow.removeFromRight (86).withSizeKeepingCentre (86, 24).translated (0, 2));
-    titleRow.removeFromRight (8);
+    titleRow.removeFromRight (4);
     outLabel = titleRow.removeFromRight (30).withSizeKeepingCentre (28, 24).translated (0, 2);
-    titleRow.removeFromRight (8);
+    titleRow.removeFromRight (4);
     envSelector.setBounds (titleRow.removeFromRight (74).withSizeKeepingCentre (74, 24).translated (0, 2));
-    titleRow.removeFromRight (8);
-    envLabel = titleRow.removeFromRight (56).withSizeKeepingCentre (54, 24).translated (0, 2);
+    titleRow.removeFromRight (4);
+    envLabel = titleRow.removeFromRight (62).withSizeKeepingCentre (60, 24).translated (0, 2);
     b.removeFromBottom (14);
 
-    auto displayRow = b.removeFromTop (120);
+    auto displayRow = b.removeFromTop (juce::jlimit (80, 120, b.getHeight() - (14 + 138 + 18 + 96)));   // keep the knob row >= 96
     if (link != nullptr)
     {
         link->setBounds (displayRow.removeFromRight (150));

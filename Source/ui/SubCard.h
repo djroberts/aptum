@@ -27,7 +27,8 @@ private:
     juce::ParameterAttachment attachment;
 };
 
-/** One sub oscillator: on/off, waveform choice, level, pulse width and phase offset. */
+/** One sub oscillator: on/off, waveform, model, env / output, octave (-3..+3), level, pan, pulse width and phase.
+    Fills the whole source card; the editor paints the card, the tab strip acts as the title. */
 class SubCard final : public juce::Component
 {
 public:
@@ -39,8 +40,7 @@ public:
 private:
     void updateLook();
 
-    juce::String title;
-    juce::Rectangle<int> envLabelBounds, outLabelBounds;
+    juce::Rectangle<int> modelLabelBounds, envLabelBounds, outLabelBounds;
     juce::Colour accent;
 
     juce::ToggleButton toggle;

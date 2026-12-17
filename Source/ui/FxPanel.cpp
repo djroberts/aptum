@@ -16,6 +16,7 @@ juce::Colour fxColour (int type)
         case FxFlanger: return theme::sine;
         case FxRingMod: return theme::saw;
         case FxTremolo: return theme::lfo;
+        case FxDisperser: return theme::drift;
         default:        return theme::noise;
     }
 }
@@ -194,7 +195,7 @@ void FxCard::configure()
 
 void FxCard::updateLook()
 {
-    const float alpha = onButton.getToggleState() ? 1.0f : 0.45f;
+    const float alpha = onButton.getToggleState() ? 1.0f : theme::disabledAlpha;
     for (auto& k : knobs)
         k->setAlpha (alpha);
     mix.setAlpha (alpha);
@@ -211,7 +212,7 @@ void FxCard::timerCallback()
 {
     const int sync = fxSyncParam (type);
     const bool synced = sync >= 0 && fxmap::divisionIndex ((float) knobs[(size_t) sync]->slider.getValue()) > 0;
-    const float expected = (onButton.getToggleState() ? 1.0f : 0.45f) * (synced ? 0.4f : 1.0f);
+    const float expected = (onButton.getToggleState() ? 1.0f : theme::disabledAlpha) * (synced ? 0.4f : 1.0f);
     if (sync >= 0 && std::abs (knobs[0]->getAlpha() - expected) > 0.01f)
         updateLook();
 }

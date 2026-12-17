@@ -29,7 +29,7 @@ WaveCard::WaveCard (juce::AudioProcessorValueTreeState& state, Wave w, const juc
 
 void WaveCard::updateEnabledLook()
 {
-    const float alpha = toggle.getToggleState() ? 1.0f : 0.45f;
+    const float alpha = toggle.getToggleState() ? 1.0f : theme::disabledAlpha;
     level.setAlpha (alpha);
     phase.setAlpha (alpha);
     if (extra != nullptr)
