@@ -6,6 +6,11 @@ namespace aptum
 
 AptumLookAndFeel::AptumLookAndFeel()
 {
+    refreshColours();
+}
+
+void AptumLookAndFeel::refreshColours()
+{
     setColour (juce::ResizableWindow::backgroundColourId, theme::background);
     setColour (juce::Label::textColourId, theme::text);
     setColour (juce::ComboBox::textColourId, theme::textStrong);   // labels are recreated on look-and-feel changes
@@ -26,8 +31,8 @@ AptumLookAndFeel::AptumLookAndFeel()
     setColour (juce::PopupMenu::highlightedTextColourId, theme::textStrong);
     setColour (juce::BubbleComponent::backgroundColourId, theme::panel);
     setColour (juce::BubbleComponent::outlineColourId, theme::panelBorder);
-    setColour (juce::TooltipWindow::backgroundColourId, theme::textStrong);
-    setColour (juce::TooltipWindow::outlineColourId, juce::Colour (0xff3a3f5c));
+    setColour (juce::TooltipWindow::backgroundColourId, theme::tooltipBg);
+    setColour (juce::TooltipWindow::outlineColourId, theme::tooltipEdge);
     setColour (juce::TooltipWindow::textColourId, juce::Colours::white);
 }
 
@@ -69,7 +74,7 @@ void AptumLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& text,
 
     juce::Path p;
     p.addRoundedRectangle (bubble, radius);
-    juce::DropShadow (juce::Colour (0xff1a1d2e).withAlpha (0.25f), tooltipShadow, { 0, 2 }).drawForPath (g, p);
+    juce::DropShadow (theme::shadow.withAlpha (theme::isDark ? 0.5f : 0.25f), tooltipShadow, { 0, 2 }).drawForPath (g, p);
 
     g.setColour (findColour (juce::TooltipWindow::backgroundColourId));
     g.fillPath (p);
@@ -85,7 +90,7 @@ void AptumLookAndFeel::drawCard (juce::Graphics& g, juce::Rectangle<float> bound
     juce::Path p;
     p.addRoundedRectangle (bounds, radius);
 
-    juce::DropShadow (juce::Colour (0xff3a4270).withAlpha (0.10f), 18, { 0, 5 }).drawForPath (g, p);
+    juce::DropShadow (theme::shadow.withAlpha (theme::isDark ? 0.35f : 0.10f), 18, { 0, 5 }).drawForPath (g, p);
 
     g.setColour (theme::panel);
     g.fillPath (p);
@@ -130,10 +135,10 @@ void AptumLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wi
     juce::Path body;
     body.addEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f).withCentre (centre));
 
-    juce::DropShadow (juce::Colour (0xff3a4270).withAlpha (0.18f), 8, { 0, 2 }).drawForPath (g, body);
+    juce::DropShadow (theme::shadow.withAlpha (theme::isDark ? 0.45f : 0.18f), 8, { 0, 2 }).drawForPath (g, body);
 
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white, centre.x, centre.y - bodyR,
-                                             juce::Colour (0xfff1f3f9), centre.x, centre.y + bodyR, false));
+    g.setGradientFill (juce::ColourGradient (theme::knobTop, centre.x, centre.y - bodyR,
+                                             theme::knobBottom, centre.x, centre.y + bodyR, false));
     g.fillPath (body);
     g.setColour (theme::panelBorder);
     g.strokePath (body, juce::PathStrokeType (1.0f));

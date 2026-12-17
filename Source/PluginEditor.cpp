@@ -123,6 +123,13 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
     };
     addAndMakeVisible (keysToggle);
 
+    darkToggle.setButtonText ("Dark");
+    darkToggle.setTooltip ("Dark mode (remembered for all Aptum instances)");
+    darkToggle.setColour (juce::ToggleButton::tickColourId, theme::tri);
+    darkToggle.setToggleState (theme::isDark, juce::dontSendNotification);
+    darkToggle.onClick = [this] { if (onThemeChanged) onThemeChanged (darkToggle.getToggleState()); };
+    addAndMakeVisible (darkToggle);
+
     // Tab strips and draggable titles sit on top of the panels' title rows
     for (auto* c : std::initializer_list<juce::Component*> { &oscTabs, &envTabs, &lfoTabs, &sourceTabs, &envHandle, &lfoHandle })
         addAndMakeVisible (c);
@@ -171,8 +178,8 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
 
     keyboard.setAvailableRange (24, 96);
     keyboard.setLowestVisibleKey (24);
-    keyboard.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colours::white);
-    keyboard.setColour (juce::MidiKeyboardComponent::blackNoteColourId, theme::textStrong);
+    keyboard.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, theme::keyWhite);
+    keyboard.setColour (juce::MidiKeyboardComponent::blackNoteColourId, theme::isDark ? theme::background : theme::textStrong);
     keyboard.setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, theme::panelBorder);
     keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, theme::pitch.withAlpha (0.18f));
     keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, theme::pitch.withAlpha (0.75f));
@@ -379,7 +386,7 @@ void AptumMainView::drawSectionTitle (juce::Graphics& g, juce::Rectangle<int> pa
 void AptumMainView::paint (juce::Graphics& g)
 {
     // Background: soft white gradient
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white, 0.0f, 0.0f,
+    g.setGradientFill (juce::ColourGradient (theme::backgroundTop, 0.0f, 0.0f,
                                              theme::background, 0.0f, (float) getHeight(), false));
     g.fillAll();
 
@@ -454,7 +461,12 @@ void AptumMainView::resized()
     headerArea.removeFromRight (18);
     pageTabs.setBounds (headerArea.removeFromRight (240).withSizeKeepingCentre (240, 30));
     headerArea.removeFromRight (14);
-    keysToggle.setBounds (headerArea.removeFromRight (76).withSizeKeepingCentre (76, 24));
+    {
+        // Keys over Dark: one narrow column keeps the preset bar its width
+        auto col = headerArea.removeFromRight (76).withSizeKeepingCentre (76, 48);
+        keysToggle.setBounds (col.removeFromTop (24));
+        darkToggle.setBounds (col);
+    }
     headerArea = headerArea.withTrimmedLeft (4);
     voicingPanel.setBounds (headerArea.withTrimmedLeft (430).withWidth (VoicingPanel::compactWidth).withSizeKeepingCentre (VoicingPanel::compactWidth, 40));
     {
@@ -583,20 +595,46 @@ void AptumMainView::resized()
 }
 
 //==============================================================================
-AptumAudioProcessorEditor::AptumAudioProcessorEditor (AptumAudioProcessor& p)
-    : AudioProcessorEditor (&p), processorRef (p), view (p)
+namespace
 {
-    addAndMakeVisible (view);
+    juce::PropertiesFile::Options prefsOptions()
+    {
+        juce::PropertiesFile::Options o;
+        o.applicationName     = "Aptum";
+        o.folderName          = "Gargoyle";
+        o.filenameSuffix      = ".settings";
+        o.osxLibrarySubFolder = "Application Support";
+        return o;
+    }
+}
 
-    // After adding children: sliders rebuild their text boxes on look-and-feel change
-    setLookAndFeel (&lookAndFeel);
+bool AptumAudioProcessorEditor::loadDarkPreference()
+{
+    juce::PropertiesFile prefs (prefsOptions());
+    return prefs.getBoolValue ("darkMode", false);
+}
+
+void AptumAudioProcessorEditor::saveDarkPreference (bool dark)
+{
+    juce::PropertiesFile prefs (prefsOptions());
+    prefs.setValue ("darkMode", dark);
+    prefs.saveIfNeeded();
+}
+
+AptumAudioProcessorEditor::AptumAudioProcessorEditor (AptumAudioProcessor& p)
+    : AudioProcessorEditor (&p), processorRef (p)
+{
+    if (followSavedTheme)
+        theme::setDark (loadDarkPreference());
+    lookAndFeel.refreshColours();
+    buildView();
 
     setResizable (true, true);
     updateConstraints();
 
     // Reopen at the size the user last chose; otherwise at a size that fits the screen
     constexpr int w = AptumMainView::designWidth;
-    const int h = view.getDesignHeight();
+    const int h = view->getDesignHeight();
     double scale = 1.0;
     if (const int savedWidth = processorRef.getEditorWidth(); savedWidth > 0)
         scale = juce::jlimit (0.5, 1.5, (double) savedWidth / w);
@@ -605,21 +643,57 @@ AptumAudioProcessorEditor::AptumAudioProcessorEditor (AptumAudioProcessor& p)
 
     restoringSize = false;
     setSize (juce::roundToInt (w * scale), juce::roundToInt (h * scale));
+}
+
+void AptumAudioProcessorEditor::buildView()
+{
+    view = std::make_unique<AptumMainView> (processorRef);
+    addAndMakeVisible (*view);
+
+    // After adding children: sliders rebuild their text boxes on look-and-feel change
+    setLookAndFeel (nullptr);
+    setLookAndFeel (&lookAndFeel);
 
     // Keyboard shown / hidden: same scale, taller or shorter window
-    view.onDesignHeightChanged = [this]
+    view->onDesignHeightChanged = [this]
     {
         const double currentScale = (double) getWidth() / AptumMainView::designWidth;
         updateConstraints();
-        setSize (getWidth(), juce::roundToInt (view.getDesignHeight() * currentScale));
+        setSize (getWidth(), juce::roundToInt (view->getDesignHeight() * currentScale));
         resized();   // the size may not change when the host refuses; still relayout the view
     };
+
+    // Rebuild asynchronously: the click comes from a button inside the view we're about to delete
+    view->onThemeChanged = [this] (bool dark)
+    {
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AptumAudioProcessorEditor> (this), dark]
+        {
+            if (safe != nullptr)
+                safe->applyTheme (dark);
+        });
+    };
+}
+
+void AptumAudioProcessorEditor::applyTheme (bool dark)
+{
+    theme::setDark (dark);
+    saveDarkPreference (dark);
+
+    // Colours are cached all over (setColour, constructor accents): rebuild the view from scratch.
+    // All state lives in the processor / APVTS, so nothing is lost.
+    const int page = view->getPage();
+    setLookAndFeel (nullptr);
+    view.reset();
+    lookAndFeel.refreshColours();
+    buildView();
+    view->setPage (page);
+    resized();
 }
 
 void AptumAudioProcessorEditor::updateConstraints()
 {
     constexpr int w = AptumMainView::designWidth;
-    const int h = view.getDesignHeight();
+    const int h = view->getDesignHeight();
     setResizeLimits (w / 2, h / 2, w * 3 / 2, h * 3 / 2);
     getConstrainer()->setFixedAspectRatio ((double) w / (double) h);
 }
@@ -632,8 +706,8 @@ AptumAudioProcessorEditor::~AptumAudioProcessorEditor()
 void AptumAudioProcessorEditor::resized()
 {
     const float scale = (float) getWidth() / (float) AptumMainView::designWidth;
-    view.setBounds (0, 0, AptumMainView::designWidth, view.getDesignHeight());
-    view.setTransform (juce::AffineTransform::scale (scale));
+    view->setBounds (0, 0, AptumMainView::designWidth, view->getDesignHeight());
+    view->setTransform (juce::AffineTransform::scale (scale));
 
     if (! restoringSize)
         processorRef.setEditorWidth (getWidth());

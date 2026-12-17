@@ -3,6 +3,14 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [1.2.0] - 2026-12-17
+
+### Added
+- Dark mode: a "Dark" switch in the header (under "Keys") swaps the whole UI to a deep blue-slate palette with off-white text and brightened section accents. The choice is remembered for all Aptum instances.
+
+### Fixed
+- Grouped model / choice menus (two-level sub-menus) now select and display the correct item; the parameter is bound by item id instead of menu position.
+
 ## [1.1.8] - 2026-12-17
 
 ### Fixed

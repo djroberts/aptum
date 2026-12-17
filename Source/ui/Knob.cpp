@@ -225,7 +225,7 @@ void Knob::paintOverChildren (juce::Graphics& g)
     {
         const auto pt = centre.getPointOnCircumference (arcR, angleAt (base + live));
         auto dot = juce::Rectangle<float> (lineW * 1.5f, lineW * 1.5f).withCentre (pt);
-        g.setColour (juce::Colours::white);
+        g.setColour (theme::knobTop);
         g.fillEllipse (dot);
         g.setColour (rings.front().colour);
         g.drawEllipse (dot, 1.8f);

@@ -2007,6 +2007,8 @@ int main (int argc, char** argv)
         fset (2, "on", 1.0f); fset (2, "type", (float) FilterJunoHp); fset (2, "cutoff", 300.0f); fset (2, "res", 0.6f); fset (2, "volume", 0.6f);
         setParam (proc, ParamIDs::filterRouting, (float) RoutingParallel);
 
+        AptumAudioProcessorEditor::followSavedTheme = false;   // the user's dark-mode preference must not leak in
+        theme::setDark (false);
         std::unique_ptr<juce::AudioProcessorEditor> editor (proc.createEditor());
         // Slider value boxes must be created by the Aptum look-and-feel (dark text on white)
         int whiteLabels = 0;
@@ -2196,6 +2198,24 @@ int main (int argc, char** argv)
         juce::PNGImageFormat().writeImageToStream (image, stream);
         std::cout << "Snapshot written to " << out.getFullPathName() << std::endl;
         editor.reset();
+
+        // Dark mode: same editor, other palette (keyboard shown so every surface is visible)
+        {
+            theme::setDark (true);
+            proc.setKeyboardShown (true);
+            std::unique_ptr<juce::AudioProcessorEditor> dark (proc.createEditor());
+            dark->setSize (AptumMainView::designWidth, AptumMainView::designHeight + AptumMainView::keyboardHeight);
+            check (theme::panel.getPerceivedBrightness() < 0.2f && theme::textStrong.getPerceivedBrightness() > 0.8f,
+                   "dark theme: dark panels, light text");
+            auto darkImage = dark->createComponentSnapshot (dark->getLocalBounds(), true, 1.0f);
+            juce::File darkOut (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getSiblingFile ("aptum_dark.png"));
+            darkOut.deleteFile();
+            juce::FileOutputStream darkStream (darkOut);
+            juce::PNGImageFormat().writeImageToStream (darkImage, darkStream);
+            dark.reset();
+            proc.setKeyboardShown (false);
+            theme::setDark (false);
+        }
     }
 
     std::cout << (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED") << std::endl;

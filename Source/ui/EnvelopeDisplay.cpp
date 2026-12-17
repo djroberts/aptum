@@ -249,7 +249,7 @@ void EnvelopeDisplay::paint (juce::Graphics& g)
         const bool active = (i == dragHandle || i == hoverHandle);
         const float size = (i < 4 ? 10.0f : 8.0f) + (active ? 3.0f : 0.0f);
         auto r = juce::Rectangle<float> (size, size).withCentre (pt);
-        g.setColour (i < 4 ? juce::Colours::white : juce::Colour (0xff4cd964));
+        g.setColour (i < 4 ? theme::knobTop : juce::Colour (0xff4cd964));
         g.fillEllipse (r);
         g.setColour (i < 4 ? accent : juce::Colours::white);
         g.drawEllipse (r, i < 4 ? 2.2f : 1.4f);

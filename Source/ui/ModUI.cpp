@@ -124,7 +124,7 @@ void WireOverlay::paint (juce::Graphics& g)
     cable.startNewSubPath (start);
     cable.cubicTo (start.translated (0.0f, sag), end.translated (0.0f, sag), end);
 
-    g.setColour (juce::Colours::white.withAlpha (0.9f));
+    g.setColour (theme::panel.withAlpha (0.9f));
     g.strokePath (cable, { 6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
     g.setColour (colour);
     g.strokePath (cable, { 3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
@@ -132,7 +132,7 @@ void WireOverlay::paint (juce::Graphics& g)
     for (auto p : { start, end })
     {
         auto plug = juce::Rectangle<float> (11.0f, 11.0f).withCentre (p);
-        g.setColour (juce::Colours::white);
+        g.setColour (theme::knobTop);
         g.fillEllipse (plug);
         g.setColour (colour);
         g.drawEllipse (plug, 2.4f);

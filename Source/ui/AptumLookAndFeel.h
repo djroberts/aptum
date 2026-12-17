@@ -10,6 +10,9 @@ class AptumLookAndFeel final : public juce::LookAndFeel_V4
 public:
     AptumLookAndFeel();
 
+    /** Re-reads the theme tokens (after theme::setDark). */
+    void refreshColours();
+
     void drawRotarySlider (juce::Graphics&, int x, int y, int width, int height, float sliderPos,
                            float rotaryStartAngle, float rotaryEndAngle, juce::Slider&) override;
 

@@ -60,7 +60,7 @@ void ArpNoteStrip::paint (juce::Graphics& g)
         }
         else
         {
-            g.setColour (isBlack (n) ? theme::textMuted.withAlpha (on ? 0.55f : 0.3f) : juce::Colours::white);
+            g.setColour (isBlack (n) ? theme::textMuted.withAlpha (on ? 0.55f : 0.3f) : theme::keyWhite);
             g.fillRoundedRectangle (cell, 1.5f);
         }
         if (n % 12 == 0)

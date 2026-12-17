@@ -31,6 +31,10 @@ public:
     /** Current design height: grows when the keyboard is shown. */
     int getDesignHeight() const noexcept { return designHeight + (keysToggle.getToggleState() ? keyboardHeight : 0); }
     std::function<void()> onDesignHeightChanged;
+    std::function<void (bool dark)> onThemeChanged;
+
+    int getPage() const { return pageTabs.getSelected(); }
+    void setPage (int page) { pageTabs.setSelected (page); showPage (page); }   // dark-mode toggle clicked
 
     enum Page { PageSynth, PageMod, PageFx };
 
@@ -81,7 +85,7 @@ private:
 
     aptum::FxPanel fxPanel;
     aptum::TabBar pageTabs;   // SYNTH / MOD / FX
-    juce::ToggleButton keysToggle;
+    juce::ToggleButton keysToggle, darkToggle;
 
     aptum::Knob master;
     juce::MidiKeyboardComponent keyboard;
@@ -109,13 +113,21 @@ public:
 
     void resized() override;
 
+    /** Tests turn this off so the saved user preference doesn't change the snapshot. */
+    static inline bool followSavedTheme = true;
+
+    static bool loadDarkPreference();
+    static void saveDarkPreference (bool dark);
+
 private:
-    void updateConstraints();   // limits + aspect ratio for the current design height
+    void updateConstraints();
+    void buildView();
+    void applyTheme (bool dark);   // limits + aspect ratio for the current design height
 
     AptumAudioProcessor& processorRef;
     bool restoringSize = true;   // ignore resizes from construction until the saved size is applied
     aptum::AptumLookAndFeel lookAndFeel;
-    AptumMainView view;
+    std::unique_ptr<AptumMainView> view;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AptumAudioProcessorEditor)
 };

@@ -283,7 +283,7 @@ void FxCard::paint (juce::Graphics& g)
     {
         juce::Path p;
         p.addRoundedRectangle (b, 12.0f);
-        juce::DropShadow (juce::Colour (0xff3a4270).withAlpha (0.25f), 18, { 0, 6 }).drawForPath (g, p);
+        juce::DropShadow (theme::shadow.withAlpha (theme::isDark ? 0.55f : 0.25f), 18, { 0, 6 }).drawForPath (g, p);
         g.setColour (theme::panel);
         g.fillPath (p);
     }
@@ -318,7 +318,7 @@ void FxCard::paint (juce::Graphics& g)
         labelRow.removeFromLeft (22.0f);
 
         auto well = area.reduced (0.0f, 1.0f);
-        g.setColour (juce::Colour (0xfff2f4f8));
+        g.setColour (theme::well);
         g.fillRoundedRectangle (well, 5.0f);
         g.setColour (theme::panelBorder.darker (0.08f));
         g.drawRoundedRectangle (well, 5.0f, 1.0f);
