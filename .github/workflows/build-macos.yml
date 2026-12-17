@@ -36,6 +36,10 @@ jobs:
             --identifier com.gargoyle.aptum.au --version "$VERSION" pkgs/Aptum-AU.pkg
           pkgbuild --component "$ART/CLAP/Aptum.clap" --install-location /Library/Audio/Plug-Ins/CLAP \
             --identifier com.gargoyle.aptum.clap --version "$VERSION" pkgs/Aptum-CLAP.pkg
+          mkdir -p presets-root/Library/Application\ Support/Gargoyle/Aptum
+          cp -R Presets "presets-root/Library/Application Support/Gargoyle/Aptum/Presets"
+          pkgbuild --root presets-root --scripts installer/scripts \
+            --identifier com.gargoyle.aptum.presets --version "$VERSION" pkgs/Aptum-Presets.pkg
           productbuild --distribution installer/distribution.xml --package-path pkgs Aptum-macOS-Installer.pkg
 
       - name: Upload artefact

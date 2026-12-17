@@ -1,0 +1,11 @@
+#!/bin/bash
+# Copy factory presets into the installing user's preset folder (installer runs as root). Never overwrites.
+SRC="/Library/Application Support/Gargoyle/Aptum/Presets"
+USER_NAME=$(stat -f%Su /dev/console)
+HOME_DIR=$(dscl . -read "/Users/$USER_NAME" NFSHomeDirectory | awk '{print $2}')
+[ -d "$SRC" ] && [ -d "$HOME_DIR" ] || exit 0
+DEST="$HOME_DIR/Library/Audio/Presets/Gargoyle/Aptum"
+sudo -u "$USER_NAME" mkdir -p "$DEST"
+cp -Rn "$SRC/." "$DEST/"
+chown -R "$USER_NAME" "$HOME_DIR/Library/Audio/Presets/Gargoyle"
+exit 0

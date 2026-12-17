@@ -6,6 +6,7 @@
     <line choice="vst3"/>
     <line choice="au"/>
     <line choice="clap"/>
+    <line choice="presets"/>
   </choices-outline>
   <choice id="vst3" title="VST3" description="Installs to /Library/Audio/Plug-Ins/VST3">
     <pkg-ref id="com.gargoyle.aptum.vst3"/>
@@ -16,7 +17,11 @@
   <choice id="clap" title="CLAP" description="Installs to /Library/Audio/Plug-Ins/CLAP">
     <pkg-ref id="com.gargoyle.aptum.clap"/>
   </choice>
+  <choice id="presets" title="Factory presets" description="Installs to ~/Library/Audio/Presets/Gargoyle/Aptum (existing files are kept)">
+    <pkg-ref id="com.gargoyle.aptum.presets"/>
+  </choice>
   <pkg-ref id="com.gargoyle.aptum.vst3">Aptum-VST3.pkg</pkg-ref>
   <pkg-ref id="com.gargoyle.aptum.au">Aptum-AU.pkg</pkg-ref>
   <pkg-ref id="com.gargoyle.aptum.clap">Aptum-CLAP.pkg</pkg-ref>
+  <pkg-ref id="com.gargoyle.aptum.presets">Aptum-Presets.pkg</pkg-ref>
 </installer-gui-script>

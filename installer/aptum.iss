@@ -28,7 +28,9 @@ Name: "custom"; Description: "Custom installation"; Flags: iscustom
 [Components]
 Name: "vst3"; Description: "VST3 plugin"; Types: full custom
 Name: "clap"; Description: "CLAP plugin"; Types: full custom
+Name: "presets"; Description: "Factory presets (Documents\Gargoyle\Aptum\Presets)"; Types: full custom
 
 [Files]
 Source: "{#Art}\VST3\Aptum.vst3\*"; DestDir: "{commoncf64}\VST3\Aptum.vst3"; Components: vst3; Flags: recursesubdirs ignoreversion
 Source: "{#Art}\CLAP\Aptum.clap"; DestDir: "{commoncf64}\CLAP"; Components: clap; Flags: ignoreversion
+Source: "..\Presets\*"; DestDir: "{userdocs}\Gargoyle\Aptum\Presets"; Components: presets; Flags: recursesubdirs createallsubdirs ignoreversion onlyifdoesntexist uninsneveruninstall

@@ -3,6 +3,11 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [1.1.8] - 2026-12-17
+
+### Fixed
+- Installers now include the factory presets (they were missing, so a fresh install had an empty preset list). Windows: new "Factory presets" component installs to `Documents\Gargoyle\Aptum\Presets` (follows OneDrive-redirected Documents). macOS: new "Factory presets" package copies them to `~/Library/Audio/Presets/Gargoyle/Aptum`. Existing files are never overwritten.
+
 ## [1.1.7] - 2026-12-17
 
 ### Changed
