@@ -3,10 +3,12 @@
 A polyphonic synth by **Gargoyle**, forged for sounds that hit hard and sit right in the mix. Aptum pairs a
 clean, bright, white-based interface with a voice that moves from glassy digital tones to gritty analog-style growl.
 
-- **Version:** 1.1.0
+- **Version:** 1.1.1
 - **Formats:** VST3, AU (macOS), CLAP
 - **Platforms:** macOS (universal: Apple Silicon + Intel), Windows (VST3, CLAP)
 - **Built with:** JUCE 8
+
+![Aptum](docs/screenshot.png)
 
 ## Download
 

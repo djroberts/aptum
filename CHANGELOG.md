@@ -3,6 +3,11 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [1.1.1] - 2026-12-17
+
+### Changed
+- README now shows a screenshot of the editor.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added
