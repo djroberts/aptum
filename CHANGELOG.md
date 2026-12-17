@@ -3,12 +3,17 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
-## [1.1.1] - 2026-12-17
+## [1.1.3] - 2026-12-17
+
+### Added
+- CI: pushing a `v*` tag now publishes a GitHub release with zipped VST3 / AU / CLAP (macOS) and VST3 / CLAP (Windows) builds.
+
 ## [1.1.2] - 2026-12-17
 
 ### Fixed
 - CI: macOS job now runs on `macos-15` (the `macos-14` runner config was rejected).
 
+## [1.1.1] - 2026-12-17
 
 ### Changed
 - README now shows a screenshot of the editor.
