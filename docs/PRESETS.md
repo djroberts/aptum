@@ -19,10 +19,10 @@ The loaded patch name is stored in the host session.
 
 ## Categories
 
-Arps, Bass, Bells, Brass, FX, Keys, Leads, Pads, Plucks, Strings (20 factory patches each), plus **JN-60**
+Arps, Bass, Bells, Brass, FX, Keys, Leads, Pads, Plucks, Strings (25 factory patches each, 5 of them built around Cosmos, the Waveshaper and the VCA compressor: `tools/presets/cosmos.py`), plus **JN-60**
 (30 Juno-style patches: Osc 1 saw/pulse + a sub, both on the Juno DCO model, one envelope driving amp and filter,
 JN LP filter, chorus/delay/reverb; defined in `tools/presets/jn60.py`). and **OB-JP** (50 Jupiter-8 / Oberheim style patches: two oscs on the Curtis 3340 or OB SEM model,
-JP-8 or SEM filters, Env 1 amp + Env 2 filter, some with arp, sync, cross-mod or PWM; `tools/presets/objp.py`). 280 in total.
+JP-8 or SEM filters, Env 1 amp + Env 2 filter, some with arp, sync, cross-mod or PWM; `tools/presets/objp.py`). 335 in total.
 
 The factory patches are generated from compact definitions in `tools/presets/` (`gen.py` plus `more.py`;
 `gains.json` holds each patch's level-matching master gain). Edit those and run

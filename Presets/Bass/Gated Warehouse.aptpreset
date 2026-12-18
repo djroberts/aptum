@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Gated Warehouse" category="Bass" author="Aptum Factory" version="1">
+  <Description>A rolling saw bass with a strong expander curve: gaps between notes are cut dead, then dropped into a dark Cosmos room.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Pluck"/>
+  <Curve slot="2" points="0,0;0.4,0.04;0.62,0.5;1,1"/>
+  <Param id="voice_mode" value="Mono"/>
+  <Param id="voice_glide" value="0"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.8"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="off"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_level" value="0.65"/>
+  <Param id="sub1_on" value="on"/>
+  <Param id="sub1_wave" value="Sine"/>
+  <Param id="sub1_level" value="0.5"/>
+  <Param id="amp_attack" value="0.5"/>
+  <Param id="amp_decay" value="220"/>
+  <Param id="amp_sustain" value="0.3"/>
+  <Param id="amp_release" value="80"/>
+  <Param id="amp_decay_curve" value="0.5"/>
+  <Param id="env2_attack" value="0.5"/>
+  <Param id="env2_decay" value="180"/>
+  <Param id="env2_sustain" value="0.1"/>
+  <Param id="env2_release" value="80"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="LP 24"/>
+  <Param id="filter1_cutoff" value="420"/>
+  <Param id="filter1_res" value="0.3"/>
+  <Param id="filter1_drive" value="0.3"/>
+  <Param id="filter1_key" value="0.4"/>
+  <Param id="fx2_type" value="Waveshaper"/>
+  <Param id="fx2_on" value="on"/>
+  <Param id="fx2_mode" value="0"/>
+  <Param id="fx2_mix" value="1"/>
+  <Param id="fx2_p1" value="0.15"/>
+  <Param id="fx2_p2" value="0.5714"/>
+  <Param id="fx2_p3" value="0.5"/>
+  <Param id="fx2_p4" value="0.5417"/>
+  <Param id="fx4_type" value="VCA Compressor"/>
+  <Param id="fx4_on" value="on"/>
+  <Param id="fx4_mode" value="0"/>
+  <Param id="fx4_mix" value="1"/>
+  <Param id="fx4_p1" value="0.7"/>
+  <Param id="fx4_p2" value="0.5372"/>
+  <Param id="fx4_p3" value="0.4924"/>
+  <Param id="fx4_p4" value="0.482"/>
+  <Param id="fx4_p5" value="0.1667"/>
+  <Param id="fx6_type" value="Cosmos"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="0"/>
+  <Param id="fx6_mix" value="0.14"/>
+  <Param id="fx6_p1" value="0.2295"/>
+  <Param id="fx6_p2" value="0"/>
+  <Param id="fx6_p3" value="0"/>
+  <Param id="fx6_p4" value="0.3"/>
+  <Param id="fx6_p5" value="0.4182"/>
+  <Param id="master_gain" value="-6"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.4"/>
+  <Param id="mod2_src" value="Velocity"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.15"/>
+  <Param id="mod3_src" value="Macro 1"/>
+  <Param id="mod3_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="mod4_src" value="Macro 2"/>
+  <Param id="mod4_dst" value="Env 2 Decay"/>
+  <Param id="mod4_amt" value="-0.25"/>
+</AptumPreset>

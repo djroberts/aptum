@@ -2142,13 +2142,13 @@ int main (int argc, char** argv)
                 setParam (proc, ParamIDs::fxID (0, "on").toRawUTF8(), 1.0f);
                 setParam (proc, ParamIDs::fxID (4, "on").toRawUTF8(), 1.0f);
                 setParam (proc, ParamIDs::fxID (5, "on").toRawUTF8(), 1.0f);
-                setParam (proc, ParamIDs::fxID (5, "mode").toRawUTF8(), (float) ReverbHall);
+                setParam (proc, ParamIDs::fxID (5, "mode").toRawUTF8(), (float) ReverbVintageHall);
                 setParam (proc, ParamIDs::fxID (3, "type").toRawUTF8(), (float) FxNone);
 
                 const float type0 = fv (0, "type"), type5 = fv (5, "type"), p1of5 = fv (5, "p1");
                 fxPanel->swapSlots (0, 5);
                 check (juce::exactlyEqual (fv (0, "type"), type5) && juce::exactlyEqual (fv (5, "type"), type0)
-                       && std::abs (fv (0, "p1") - p1of5) < 1e-6f && juce::roundToInt (fv (0, "mode")) == ReverbHall,
+                       && std::abs (fv (0, "p1") - p1of5) < 1e-6f && juce::roundToInt (fv (0, "mode")) == ReverbVintageHall,
                        "swapping FX cards swaps type, mode and knob values");
                 fxPanel->swapSlots (0, 5);
 

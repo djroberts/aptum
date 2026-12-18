@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Breathing Cathedral" category="Pads" author="Aptum Factory" version="1">
+  <Description>Slow-attack organ-ish saws and sines. The compressor breathes with the swell and Cosmos widens it into a stone nave.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Swell"/>
+  <Macro index="3" name="Release"/>
+  <Param id="osc1_saw_on" value="on"/>
+  <Param id="osc1_saw_level" value="0.5"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="on"/>
+  <Param id="osc1_sine_level" value="0.7"/>
+  <Param id="osc1_tri_on" value="off"/>
+  <Param id="osc1_unison" value="3"/>
+  <Param id="osc1_detune" value="7"/>
+  <Param id="osc1_spread" value="0.8"/>
+  <Param id="osc1_level" value="0.55"/>
+  <Param id="osc2_saw_on" value="off"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="on"/>
+  <Param id="osc2_sine_level" value="0.8"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_octave" value="1"/>
+  <Param id="osc2_level" value="0.3"/>
+  <Param id="amp_attack" value="1200"/>
+  <Param id="amp_decay" value="2000"/>
+  <Param id="amp_sustain" value="0.9"/>
+  <Param id="amp_release" value="4000"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JN LP"/>
+  <Param id="filter1_cutoff" value="3000"/>
+  <Param id="filter1_res" value="0.1"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.3"/>
+  <Param id="fx4_type" value="VCA Compressor"/>
+  <Param id="fx4_on" value="on"/>
+  <Param id="fx4_mode" value="1"/>
+  <Param id="fx4_mix" value="1"/>
+  <Param id="fx4_p1" value="0.5"/>
+  <Param id="fx4_p2" value="0.5981"/>
+  <Param id="fx4_p3" value="0.9261"/>
+  <Param id="fx4_p4" value="0.8167"/>
+  <Param id="fx4_p5" value="0.3333"/>
+  <Param id="fx6_type" value="Cosmos"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="0"/>
+  <Param id="fx6_mix" value="0.5"/>
+  <Param id="fx6_p1" value="0.6037"/>
+  <Param id="fx6_p2" value="0.4"/>
+  <Param id="fx6_p3" value="0.2828"/>
+  <Param id="fx6_p4" value="0.38"/>
+  <Param id="fx6_p5" value="0.8004"/>
+  <Param id="master_gain" value="-8"/>
+  <Param id="mod1_src" value="Mod Wheel"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.3"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Env 1 Attack"/>
+  <Param id="mod3_amt" value="0.3"/>
+  <Param id="mod4_src" value="Macro 3"/>
+  <Param id="mod4_dst" value="Env 1 Release"/>
+  <Param id="mod4_amt" value="0.2"/>
+</AptumPreset>

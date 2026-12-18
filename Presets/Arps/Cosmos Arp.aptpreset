@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AptumPreset name="Cosmos Arp" category="Arps" author="Aptum Factory" version="1">
+  <Description>An 8th-note triangle arp, soft and wide, dissolving into a 15 second Cosmos. Hold a chord and drift.</Description>
+  <Macro index="1" name="Bright"/>
+  <Macro index="2" name="Length"/>
+  <Param id="arp_on" value="on"/>
+  <Param id="arp_mode" value="Up"/>
+  <Param id="arp_rate" value="1/8"/>
+  <Param id="arp_octaves" value="2"/>
+  <Param id="arp_gate" value="0.5"/>
+  <Param id="osc1_saw_on" value="off"/>
+  <Param id="osc1_pulse_on" value="off"/>
+  <Param id="osc1_sine_on" value="on"/>
+  <Param id="osc1_sine_level" value="0.3"/>
+  <Param id="osc1_tri_on" value="on"/>
+  <Param id="osc1_tri_level" value="0.7"/>
+  <Param id="osc1_level" value="0.6"/>
+  <Param id="osc2_saw_on" value="on"/>
+  <Param id="osc2_saw_level" value="0.5"/>
+  <Param id="osc2_pulse_on" value="off"/>
+  <Param id="osc2_sine_on" value="off"/>
+  <Param id="osc2_tri_on" value="off"/>
+  <Param id="osc2_octave" value="1"/>
+  <Param id="osc2_level" value="0.2"/>
+  <Param id="amp_attack" value="1"/>
+  <Param id="amp_decay" value="420"/>
+  <Param id="amp_sustain" value="0"/>
+  <Param id="amp_release" value="500"/>
+  <Param id="amp_decay_curve" value="0.5"/>
+  <Param id="env2_attack" value="0.5"/>
+  <Param id="env2_decay" value="200"/>
+  <Param id="env2_sustain" value="0"/>
+  <Param id="env2_release" value="150"/>
+  <Param id="filter1_on" value="on"/>
+  <Param id="filter1_type" value="JP-6 LP"/>
+  <Param id="filter1_cutoff" value="2400"/>
+  <Param id="filter1_res" value="0.15"/>
+  <Param id="filter1_drive" value="0"/>
+  <Param id="filter1_key" value="0.5"/>
+  <Param id="fx1_on" value="on"/>
+  <Param id="fx1_mode" value="0"/>
+  <Param id="fx1_mix" value="0.35"/>
+  <Param id="fx1_p1" value="1"/>
+  <Param id="fx5_on" value="on"/>
+  <Param id="fx5_mode" value="1"/>
+  <Param id="fx5_mix" value="0.22"/>
+  <Param id="fx5_p1" value="0.6841"/>
+  <Param id="fx5_p2" value="0.4592"/>
+  <Param id="fx5_p3" value="0.4"/>
+  <Param id="fx5_p4" value="0.5333"/>
+  <Param id="fx5_p5" value="0"/>
+  <Param id="fx6_type" value="Cosmos"/>
+  <Param id="fx6_on" value="on"/>
+  <Param id="fx6_mode" value="0"/>
+  <Param id="fx6_mix" value="0.45"/>
+  <Param id="fx6_p1" value="0.5657"/>
+  <Param id="fx6_p2" value="0.1"/>
+  <Param id="fx6_p3" value="0.1732"/>
+  <Param id="fx6_p4" value="0.4"/>
+  <Param id="fx6_p5" value="0.8004"/>
+  <Param id="master_gain" value="-8"/>
+  <Param id="mod1_src" value="Env 2"/>
+  <Param id="mod1_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod1_amt" value="0.3"/>
+  <Param id="mod2_src" value="Macro 1"/>
+  <Param id="mod2_dst" value="Filter 1 Cutoff"/>
+  <Param id="mod2_amt" value="0.3"/>
+  <Param id="mod3_src" value="Macro 2"/>
+  <Param id="mod3_dst" value="Env 1 Decay"/>
+  <Param id="mod3_amt" value="0.3"/>
+</AptumPreset>

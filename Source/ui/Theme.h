@@ -76,8 +76,8 @@ namespace aptum::theme
         tooltipEdge   = pick (0xff3a3f5c, 0xff454c64);
 
         textStrong    = pick (0xff23263a, 0xffeef0f8);
-        text          = pick (0xff3d4259, 0xffc4c9da);
-        textMuted     = pick (0xff585e78, 0xff8f96ae);   // ~6:1 on the dark panel
+        text          = pick (0xff3d4259, 0xffd2d7e6);
+        textMuted     = pick (0xff585e78, 0xffa6adc4);   // ~7:1 on the dark panel
         disabledAlpha = dark ? 0.5f : 0.6f;
 
         // Accents: same hues; on dark the deep ones are lifted so they glow rather than sink.

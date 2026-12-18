@@ -3,6 +3,16 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [2.0.0] - 2026-12-18
+
+### Added
+- Cosmos effect: Nephilim's ambient reverb (16-line modulated network with in-loop diffusion), with Decay, Swell, Pre-Delay, Motion and Tone.
+- About 55 new factory presets (Bass, Brass, Bells, FX, Keys, Leads, Pads, Plucks, Strings, Arps), five of them built around Cosmos, the Waveshaper and the VCA compressor.
+
+### Changed
+- **Breaking:** the Reverb "Hall" mode is removed (it sounded the same as Vintage Hall). Reverb modes are renumbered, so presets and projects saved with Hall now load as Vintage Hall, and Vintage Hall is mode 3 instead of 4.
+- Dark mode: secondary text is lighter for better contrast.
+
 ## [1.3.1] - 2026-12-17
 
 ### Fixed

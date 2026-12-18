@@ -1,6 +1,7 @@
 #include "Effects.h"
 #include "VcaCompressor.h"
 #include "VintageVerb.h"
+#include "CosmosVerb.h"
 
 namespace aptum
 {
@@ -86,7 +87,7 @@ float FxDelayLine::read (float delay) const noexcept
 }
 
 //==============================================================================
-/** Reverb: an 8-line feedback delay network (room / hall) plus the Nephilim-derived vintage engines:
+/** Reverb: an 8-line feedback delay network (room) plus the Nephilim-derived vintage engines:
     dispersive spring with drip, vintage plate and lush vintage hall. */
 class Reverb final : public Effect
 {
@@ -121,7 +122,7 @@ public:
     void process (const float* inL, const float* inR, float* wetL, float* wetR, int n,
                   const FxSlotSettings& s, double) override
     {
-        const int mode = juce::jlimit (0, 4, s.mode);
+        const int mode = juce::jlimit (0, 3, s.mode);
         if (mode != currentMode)
         {
             configure (mode);
@@ -185,7 +186,6 @@ private:
         switch (mode)
         {
             case ReverbRoom:  cfg = { 0.42f, 0.62f, 0.04f, 0.75f, 0.7f, 0.6f }; break;
-            case ReverbHall:  cfg = { 1.65f, 0.70f, 0.55f, 0.85f, 0.35f, 1.0f }; break;
             default:          cfg = { 0.85f, 0.75f, 0.12f, 1.25f, 0.0f, 1.0f }; break;   // plate
         }
         static constexpr float baseMs[N] { 29.7f, 33.3f, 37.9f, 41.9f, 46.3f, 51.7f, 56.9f, 63.1f };
@@ -199,11 +199,11 @@ private:
 
     void processFdn (const float* inL, const float* inR, float* wetL, float* wetR, int n, int preSamples)
     {
-        // Early reflections (room / hall): stereo tapped delay, times in ms
+        // Early reflections (room): stereo tapped delay, times in ms
         struct Tap { float ms, l, r; };
         static constexpr Tap taps[] { { 4.3f, 0.8f, 0.3f }, { 7.9f, 0.3f, 0.75f }, { 11.2f, 0.6f, 0.5f }, { 16.8f, 0.45f, 0.2f },
                                       { 21.7f, 0.2f, 0.5f }, { 27.1f, 0.4f, 0.35f }, { 33.9f, 0.25f, 0.3f }, { 41.3f, 0.2f, 0.15f } };
-        const float erScale = currentMode == ReverbHall ? 1.8f : 1.0f;
+        const float erScale = 1.0f;
         const float modDepth = cfg.modMs * 0.001f * (float) sampleRate;
         const double modInc = 0.7 / sampleRate;
 
@@ -306,6 +306,35 @@ private:
     double sendHp = 0.0, sendLp = 0.0, scatter = 0.0, scatterMemory = 0.0, sendDelay = 0.0;
     std::array<OnePole, 2> outHp;
     double modPhase = 0.0;
+};
+
+//==============================================================================
+/** Cosmos: Nephilim's ambient reverb (16-line modulated FDN with in-loop diffusion). Wet only. */
+class Cosmos final : public Effect
+{
+public:
+    void prepare (double sr) override { verb.prepare (sr); reset(); }
+    void reset() override { verb.reset(); }
+
+    void process (const float* inL, const float* inR, float* wetL, float* wetR, int n,
+                  const FxSlotSettings& s, double) override
+    {
+        CosmosCircuit::Settings cs;
+        cs.values[CosmosCircuit::decay]    = fxmap::cosmosDecaySec (s.p[0]);
+        cs.values[CosmosCircuit::swell]    = s.p[1];
+        cs.values[CosmosCircuit::launch]   = fxmap::cosmosPreMs (s.p[2]);
+        cs.values[CosmosCircuit::modDepth] = 100.0 * s.p[3];
+        cs.values[CosmosCircuit::air]      = fxmap::cosmosToneHz (s.p[4]);
+        verb.setSettings (cs);
+
+        std::copy (inL, inL + n, wetL);
+        std::copy (inR, inR + n, wetR);
+        float* ch[2] { wetL, wetR };
+        verb.process (ch, 2, n);
+    }
+
+private:
+    CosmosCircuit verb;
 };
 
 //==============================================================================
@@ -500,7 +529,7 @@ public:
                   const FxSlotSettings& s, double) override
     {
         static constexpr int stageCounts[4] { 4, 6, 8, 12 };
-        const int stages = stageCounts[juce::jlimit (0, 4, s.mode)];
+        const int stages = stageCounts[juce::jlimit (0, 3, s.mode)];
         const double inc = fxmap::modRateHz (s.p[0]) / sampleRate;
         const float depth = s.p[1], fb = s.p[2] * 0.9f, offset = s.p[3] * 0.5f;
         const float nyq = 0.45f * (float) sampleRate;
@@ -874,6 +903,7 @@ std::unique_ptr<Effect> createEffect (int type)
         case FxDisperser: return std::make_unique<Disperser>();
         case FxCompressor: return std::make_unique<Compressor>();
         case FxWaveshaper: return std::make_unique<Waveshaper>();
+        case FxCosmos:  return std::make_unique<Cosmos>();
         default:        return nullptr;
     }
 }

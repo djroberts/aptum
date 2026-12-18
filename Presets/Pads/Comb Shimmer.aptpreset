@@ -32,7 +32,7 @@
   <Param id="lfo1_rate" value="0.1"/>
   <Param id="lfo1_trigger" value="Free"/>
   <Param id="fx6_on" value="on"/>
-  <Param id="fx6_mode" value="4"/>
+  <Param id="fx6_mode" value="3"/>
   <Param id="fx6_mix" value="0.35"/>
   <Param id="fx6_p1" value="0.8307"/>
   <Param id="fx6_p2" value="0.7005"/>

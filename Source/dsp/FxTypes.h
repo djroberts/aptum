@@ -16,9 +16,9 @@ inline constexpr int numFxSlots  = 6;
 inline constexpr int numFxParams = 5;
 
 /** Effect types (choice parameter order - append only, indices are saved in state). */
-enum FxType : int { FxNone = 0, FxReverb, FxChorus, FxDelay, FxPhaser, FxFlanger, FxRingMod, FxTremolo, FxDisperser, FxCompressor, FxWaveshaper, NumFxTypes };
+enum FxType : int { FxNone = 0, FxReverb, FxChorus, FxDelay, FxPhaser, FxFlanger, FxRingMod, FxTremolo, FxDisperser, FxCompressor, FxWaveshaper, FxCosmos, NumFxTypes };
 
-enum FxReverbMode : int { ReverbSpring = 0, ReverbPlate, ReverbRoom, ReverbHall, ReverbVintageHall };
+enum FxReverbMode : int { ReverbSpring = 0, ReverbPlate, ReverbRoom, ReverbVintageHall };
 enum FxChorusMode : int { ChorusI = 0, ChorusII, ChorusI_II };
 enum FxDelayMode  : int { DelayStereo = 0, DelayPingPong, DelayTape };
 enum FxFlangerMode : int { FlangerPositive = 0, FlangerNegative };
@@ -123,6 +123,10 @@ namespace fxmap
     inline float reverbToneHz (float v)   { return expMap (v, 1200.0f, 18000.0f); }
     inline float reverbPreMs (float v)    { return 250.0f * v * v; }
 
+    inline float cosmosDecaySec (float v) { return expMap (v, 1.0f, 120.0f); }
+    inline float cosmosPreMs (float v)    { return 500.0f * v * v; }
+    inline float cosmosToneHz (float v)   { return expMap (v, 1000.0f, 20000.0f); }
+
     inline float delayTimeMs (float v)    { return expMap (v, 10.0f, 2000.0f); }
     inline float delayFeedback (float v)  { return 0.98f * v; }
 
@@ -178,10 +182,10 @@ inline const std::array<FxTypeInfo, NumFxTypes>& fxTypes()
     static const std::array<FxTypeInfo, NumFxTypes> types {{
         { "Empty", {}, 0, {}, {}, 0.5f, false, "Empty slot: pick an effect" },
 
-        { "Reverb", { "Spring", "Plate", "Room", "Hall", "Vintage Hall" }, ReverbPlate,
+        { "Reverb", { "Spring", "Plate", "Room", "Vintage Hall" }, ReverbPlate,
           { "Decay", "Tone", "Pre-Delay", "Width", "Diffuse" },
           { expInv (2.0f, 0.2f, 12.0f), 0.6f, 0.25f, 1.0f, 0.8f }, 0.3f, false,
-          "Diffuse sets the density of the input smearing (Room and Hall only). Spring: dispersive tank with drip. Plate: vintage plate, dense and bright. Room: short with early reflections. Hall: long, modulated tail. Vintage Hall: lush, blooming modulated hall" },
+          "Diffuse sets the density of the input smearing (Room only). Spring: dispersive tank with drip. Plate: vintage plate, dense and bright. Room: short with early reflections. Vintage Hall: lush, blooming modulated hall" },
 
         { "Juno Chorus", { "I", "II", "I+II" }, ChorusI,
           { "Width", {}, {}, {} },
@@ -233,6 +237,12 @@ inline const std::array<FxTypeInfo, NumFxTypes>& fxTypes()
           { 0.0f, 0.5f, 0.5f, 0.5f, 0.0f }, 1.0f, false,
           "Level-domain shaper: draw the transfer curve (input level against output level in dB). Click to add a point, drag to move, "
           "double-click or right-click a point to remove it. Floor = lowest level of the graph. DC Block removes the offset of asymmetric curves" },
+
+        { "Cosmos", {}, 0,
+          { "Decay", "Swell", "Pre-Delay", "Motion", "Tone" },
+          { expInv (7.0f, 1.0f, 120.0f), 0.0f, 0.0f, 0.34f, 1.0f }, 0.3f, false,
+          "Ambient reverb from Nephilim: dense, cold, deep stereo clouds from a sixteen-line modulated network. "
+          "Swell fades the tail in, Motion is the depth of the tail modulation that keeps it smooth and non-metallic" },
     }};
     return types;
 }
@@ -269,6 +279,9 @@ inline juce::String fxParamText (int type, int index, float v)
         case FxReverb:
             switch (index) { case 0: return juce::String (reverbDecaySec (v), 2) + " s"; case 1: return hz (reverbToneHz (v));
                              case 2: return ms (reverbPreMs (v)); default: return pct (v); }
+        case FxCosmos:
+            switch (index) { case 0: return juce::String (cosmosDecaySec (v), 1) + " s"; case 2: return ms (cosmosPreMs (v));
+                             case 4: return hz (cosmosToneHz (v)); default: return pct (v); }
         case FxChorus:
             return pct (v);
         case FxDelay:

@@ -43,7 +43,7 @@
   <Param id="fx1_mix" value="0.25"/>
   <Param id="fx1_p1" value="1"/>
   <Param id="fx6_on" value="on"/>
-  <Param id="fx6_mode" value="4"/>
+  <Param id="fx6_mode" value="3"/>
   <Param id="fx6_mix" value="0.4"/>
   <Param id="fx6_p1" value="0.8684"/>
   <Param id="fx6_p2" value="0.7005"/>

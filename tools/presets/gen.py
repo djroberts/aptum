@@ -86,7 +86,8 @@ def delay(mode=1, mix=0.2, fb=0.4, tone=0.45, sync="1/8D", width=0.0, ms=375):
 def reverb(mode=3, mix=0.25, decay=2.0, tone=8000, pre=20, width=1.0, diffuse=0.8):
     return {"fx6_on": "on", "fx6_mode": mode, "fx6_mix": mix, "fx6_p1": ei(decay, 0.2, 12), "fx6_p2": ei(tone, 1200, 18000),
             "fx6_p3": round(math.sqrt(pre / 250), 4), "fx6_p4": width, "fx6_p5": diffuse}
-SPRING, PLATE, ROOM, HALL, VHALL = range(5)
+SPRING, PLATE, ROOM, VHALL = range(4)
+HALL = VHALL   # the old FDN Hall was removed: it sounded the same as Vintage Hall
 STEREO, PINGPONG, TAPE = range(3)
 
 PATCHES = []
@@ -615,6 +616,7 @@ P(C, "Thunder Rumble", "Low pink noise and a sub swell with a long random rumble
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'more.py')).read())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jn60.py')).read())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'objp.py')).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cosmos.py')).read())
 
 # ---------------------------------------------------------------- write
 def fmt(v):
@@ -636,6 +638,8 @@ def main(root):
                  f"  <Description>{escape(desc)}</Description>"]
         for i, m in enumerate(macros):
             lines.append(f'  <Macro index="{i + 1}" name={quoteattr(m)}/>')
+        for slot, pts in params.pop("_curves", []):
+            lines.append(f'  <Curve slot="{slot}" points="' + ";".join(f"{x:g},{y:g}" for x, y in pts) + '"/>')
         for k, v in params.items():
             lines.append(f'  <Param id="{k}" value={quoteattr(fmt(v))}/>')
         lines.append("</AptumPreset>")

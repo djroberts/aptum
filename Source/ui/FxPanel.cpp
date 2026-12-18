@@ -19,6 +19,7 @@ juce::Colour fxColour (int type)
         case FxDisperser: return theme::drift;
         case FxCompressor: return theme::drift;
         case FxWaveshaper: return theme::pulse;
+        case FxCosmos:  return theme::pitch;
         default:        return theme::noise;
     }
 }
