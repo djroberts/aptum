@@ -13,8 +13,8 @@ namespace
     constexpr double displayHz = 110.0;
 }
 
-WaveDisplay::WaveDisplay (juce::AudioProcessorValueTreeState& s, int index, BankGetter getter)
-    : state (s), oscIndex (index), getBank (std::move (getter))
+WaveDisplay::WaveDisplay (juce::AudioProcessorValueTreeState& s, ModContext& mc, int index, BankGetter getter)
+    : state (s), modContext (mc), oscIndex (index), getBank (std::move (getter))
 {
     setInterceptsMouseClicks (false, false);
     startTimerHz (30);
@@ -22,7 +22,20 @@ WaveDisplay::WaveDisplay (juce::AudioProcessorValueTreeState& s, int index, Bank
 
 float WaveDisplay::valueOf (const juce::String& id) const
 {
-    return state.getRawParameterValue (id)->load();
+    const float plain = state.getRawParameterValue (id)->load();
+
+    // Newest voice's live modulation (same mapping as the voices: normalised knob + offset)
+    auto it = destCache.find (id);
+    if (it == destCache.end())
+        it = destCache.emplace (id, findModDest (id)).first;
+    const int d = it->second;
+    if (d < 0 || (size_t) d >= modContext.ranges.size())
+        return plain;
+    const float offset = modContext.liveOffset[(size_t) d].load (std::memory_order_relaxed);
+    if (std::abs (offset) < 1.0e-4f)
+        return plain;
+    const auto& range = modContext.ranges[(size_t) d];
+    return range.convertFrom0to1 (juce::jlimit (0.0f, 1.0f, range.convertTo0to1 (plain) + offset));
 }
 
 void WaveDisplay::timerCallback()

@@ -3,6 +3,11 @@
 All notable changes to Aptum are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 The version lives in `project(Aptum VERSION ...)` in `CMakeLists.txt`.
 
+## [2.0.1] - 2026-12-19
+
+### Fixed
+- The oscillator wave display now follows modulation: phase, pulse width and level changes from LFOs and envelopes (including the subs on Osc 1) redraw the waveform live.
+
 ## [2.0.0] - 2026-12-18
 
 ### Added

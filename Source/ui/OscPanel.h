@@ -14,7 +14,7 @@ namespace aptum
 class OscPanel final : public juce::Component
 {
 public:
-    OscPanel (juce::AudioProcessorValueTreeState& state, int oscIndex, WaveDisplay::BankGetter getBank, juce::Colour accent);
+    OscPanel (juce::AudioProcessorValueTreeState& state, ModContext& modContext, int oscIndex, WaveDisplay::BankGetter getBank, juce::Colour accent);
 
     void paint (juce::Graphics&) override;
     void resized() override;

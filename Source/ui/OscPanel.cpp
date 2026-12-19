@@ -10,8 +10,8 @@ namespace
     constexpr int titleHeight = 40;
 }
 
-OscPanel::OscPanel (juce::AudioProcessorValueTreeState& s, int o, WaveDisplay::BankGetter getBank, juce::Colour accent)
-    : waveDisplay (s, o, std::move (getBank)),
+OscPanel::OscPanel (juce::AudioProcessorValueTreeState& s, ModContext& mc, int o, WaveDisplay::BankGetter getBank, juce::Colour accent)
+    : waveDisplay (s, mc, o, std::move (getBank)),
       sawCard   (s, WaveSaw,   "Saw",   ParamIDs::oscID (o, "saw_on"),   ParamIDs::oscID (o, "saw_level"),   ParamIDs::oscID (o, "saw_phase"),   {}, {}, theme::saw),
       pulseCard (s, WavePulse, "Pulse", ParamIDs::oscID (o, "pulse_on"), ParamIDs::oscID (o, "pulse_level"), ParamIDs::oscID (o, "pulse_phase"), ParamIDs::oscID (o, "pulse_width"), "Width", theme::pulse),
       sineCard  (s, WaveSine,  "Sine",  ParamIDs::oscID (o, "sine_on"),  ParamIDs::oscID (o, "sine_level"),  ParamIDs::oscID (o, "sine_phase"),  {}, {}, theme::sine),

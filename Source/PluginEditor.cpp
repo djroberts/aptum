@@ -82,7 +82,7 @@ AptumMainView::AptumMainView (AptumAudioProcessor& p)
 
     const juce::Colour oscAccents[] = { theme::saw, theme::pulse, theme::tri };
     for (int i = 0; i < numOscs; ++i)
-        oscPanels[(size_t) i] = std::make_unique<OscPanel> (p.apvts, i, [&p] { return p.getBank(); }, oscAccents[i]);
+        oscPanels[(size_t) i] = std::make_unique<OscPanel> (p.apvts, p.getModContext(), i, [&p] { return p.getBank(); }, oscAccents[i]);
     for (int i = 0; i < numEnvs; ++i)
         envPanels[(size_t) i] = std::make_unique<EnvPanel> (p.apvts, p.getModContext(), i, theme::env);
     for (int i = 0; i < numLfos; ++i)
